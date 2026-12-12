@@ -3,6 +3,7 @@
 import { value, normalized, population, FACILITY_TYPES, driveTimeRings, neighborhoodPoints } from '../../data/model.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
 import { ramp, clamp } from '../../lib/util.js';
+import { bivarColor } from './bivariate.js';
 
 const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
 
@@ -14,8 +15,8 @@ export function metricColor(model, metric, year) {
   };
 }
 
-export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, id = 'counties', elevationScale = 1 }) {
-  const color = metricColor(model, metric, year);
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, id = 'counties', elevationScale = 1 }) {
+  const color = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
     id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
@@ -36,7 +37,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     elevationScale,
     material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [80, 110, 120] },
     transitions: T,
-    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers], getElevation: [metric, year, highlights] },
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y], getElevation: [metric, year, highlights] },
   });
 }
 

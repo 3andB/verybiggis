@@ -200,6 +200,13 @@ function realValue(c, id, base, year) {
   if (id === 'providers' && year > 2024) { // supply held at its latest count, population projected
     const a = popAt(c, 2024), p = popAt(c, year); return a && p ? base * a / p : base;
   }
+  if (id === 'unemployment' && c.series.unemployment?.length) { // observed annual rates; latest held after
+    const v = interp(c.series.unemployment, year); return v ?? c.series.unemployment.at(-1)[1];
+  }
+  if (id === 'homeValue' && c.series.hpi?.length) { // ACS 2020-24 value moved along the FHFA price index
+    const at = y => interp(c.series.hpi, y) ?? c.series.hpi.at(-1)[1];
+    const a = at(ANCHOR); return a ? base * at(year) / a : base;
+  }
   return base;
 }
 
@@ -207,6 +214,8 @@ export const TIMELINE = {
   density: { kind: 'series', note: 'Census 2010 & 2020, Census estimates 2020–2025; trend after 2025' },
   share65: { kind: 'series', note: 'Census 2010 & 2020, Census 65+ estimates 2022–2023; trend after' },
   providers: { kind: 'projection', note: 'After 2024: physicians held at their 2023 count while population follows its trend' },
+  unemployment: { kind: 'observed', note: 'BLS annual unemployment 2020–2024; earlier years show 2020, later years hold the latest' },
+  homeValue: { kind: 'observed', note: 'ACS median value moved along the FHFA county house price index (2000–2025); later years hold 2025' },
 };
 
 export function normalized(model, c, id, year) {
@@ -292,6 +301,19 @@ export const ABOUT_REAL = {
   poverty: 'Share of residents living below 150% of the federal poverty line (CDC SVI 2022 / ACS 2018–2022).',
   uninsured: 'Share of civilian, non-institutionalized residents without health insurance (CDC SVI 2022 / ACS 2018–2022).',
   density: 'Residents per square mile (CDC SVI 2022 population and land area). The timeline follows Census counts and estimates.',
+  econDistress: 'How much economic strain a county is under, 0–100 (higher = more distress). It ranks every county on five measures ' +
+    'and blends them: unemployment rate (25%), low income per person (25%), poverty (20%), losing jobs over the last year (15%) and ' +
+    'losing population since 2020 (15%). A score of 90 means more distress than 90% of counties.',
+  unemployment: 'Share of the labor force without a job and looking for one (BLS Local Area Unemployment Statistics, annual average).',
+  jobGrowth: 'Change in the number of jobs located in the county compared with the year before (BLS QCEW, all employers).',
+  income: 'Median household income: half of households earn more, half less (American Community Survey 2020–2024).',
+  housingPressure: 'How hard it is to afford a home, 0–100 (higher = more pressure). It blends the share of renters paying 30% or more ' +
+    'of income on rent (35%), typical rent compared with typical income (25%), home price growth over five years (20%) and how few new ' +
+    'homes are being permitted per resident (20%), each ranked against every county.',
+  housingBurden: 'Share of renter households spending 30% or more of their income on rent and utilities (ACS 2020–2024). Above 30% is the standard definition of “cost-burdened”.',
+  homeValue: 'Median value of owner-occupied homes (ACS 2020–2024). On the timeline it moves with the FHFA house price index for the county.',
+  hpiGrowth5: 'How much home prices rose over the latest five years (FHFA county house price index).',
+  permitsPer1k: 'New housing units authorized by building permits in the latest year, per 1,000 residents (Census Building Permits Survey).',
 };
 
 export function applyRealData(model, layers, facilities) {
@@ -303,12 +325,19 @@ export function applyRealData(model, layers, facilities) {
     for (const id of layers.columns) { c.m[id] = r && r[col[id]] != null ? r[col[id]] : null; c.s[id] = 0; }
     c.real = true;
     const ser = layers.series?.[c.fips];
-    c.series = ser ? { pop: toPts(ser[0]), pop65: toPts(ser[1]) } : null;
+    c.series = ser ? { pop: toPts(ser[0]), pop65: toPts(ser[1]), unemployment: toPts(ser[2]), hpi: toPts(ser[3]) } : null;
     const p = popAt(c, 2024);
     if (p) c.pop = p;
   }
   if (layers.series && Object.keys(layers.series).length) { YEARS.start = 2010; YEARS.now = 2025; YEARS.end = 2030; }
+  // Topics whose real data is built switch their layers from illustrative to real.
+  const have = id => model.counties.some(c => c.m[id] != null);
+  for (const t of TOPICS) {
+    const real = Object.entries(layers.metrics).filter(([id, d]) => d.topic === t.id && have(id)).map(([id]) => id);
+    if (real.length) { t.metrics = real; t.storyMetric = real[0]; t.real = true; }
+  }
   for (const [id, def] of Object.entries(layers.metrics)) {
+    if (!have(id)) continue; // not built yet: keep the illustrative definition
     METRICS[id] = { ...(METRICS[id] || {}), ...def, real: true, vintage: layers.built_at,
       about: ABOUT_REAL[id] || METRICS[id]?.about, timeline: TIMELINE[id] || { kind: 'single' } };
     model.domains[id] = quantiles(model.counties.map(c => c.m[id]), METRICS[id].log);

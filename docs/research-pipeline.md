@@ -123,3 +123,32 @@ The browser interpolates between observations; after the last one it continues t
 "Projection". Density and 65+ share move along the series (anchored to their SVI 2022 values); clinicians per 10k
 change only in projection years (physicians held at their 2023 count). Single-year layers (access gap, distance,
 poverty, uninsured) are labelled as such and do not change.
+
+## Topics beyond healthcare (topics_data.py)
+
+`flask build-topic economy` then `flask build-topic housing` attach real county indicators to the latest
+snapshot (same `CountyHealth.data` rows healthcare uses). Housing needs economy first (rent-to-income uses
+median household income).
+
+| Topic | Columns | Sources | Composite |
+|---|---|---|---|
+| economy | unemployment, jobGrowth, income, pc_income, poverty_acs, pop_change, jobs, avg_pay | REST `/v1/employment` (laus, bls with naics=10), REST `/v1/demographics` (acs B19013/B17001), per-state exports (bea) | `econDistress` |
+| housing | housingBurden, rentToIncome, homeValue, medianRent, hpiGrowth5, permitsPer1k, vacancy, renterShare | REST `/v1/demographics` (housing B25xxx), per-state exports (permits, fhfa-hpi) | `housingPressure` |
+
+- Compact tables come from per-state context exports (a national export at county level is budget-limited);
+  tables with many rows per county (monthly LAUS, QCEW by industry) use one filtered REST call per county.
+- Composites are weighted national percentile ranks (formulas in `topics_data.FORMULAS`, shown in the legend ⓘ
+  and the package methodology). A county needs ≥60% of the weight present to get a score.
+- Series: `series.unemployment` (LAUS annual 2020–2024) and `series.hpi` (FHFA, base 2000) drive the timeline
+  for the unemployment and home-value layers.
+- `/api/geo/health-layers` serves only layers with real values; its ETag includes each topic's `built_at`.
+  Layers for topics not yet built stay illustrative in the frontend.
+
+## Cross-topic questions
+
+- The package always carries a **relationships** section (`relationships.py`): Spearman correlations for every
+  pair of headline indicators, nationally and per Census region, plus median-split quadrant counts. SubQ quotes
+  these instead of computing statistics over 3,144 rows.
+- The answer schema's `relationship` block (applies, x_metric, y_metric, rho, summary, both_need, x_only, y_only,
+  peers) drives a two-indicator (3×3 bivariate) map, a county scatter chart and a causation caveat.
+- Prompts require associations and peer comparisons, never causal claims.

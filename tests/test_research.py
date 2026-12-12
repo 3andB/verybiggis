@@ -73,7 +73,7 @@ def test_budget_trims_tracts_first(monkeypatch):
     secs = [{"key": k, "label": k, "rows": 1, "text": "x" * n} for k, n in
             [("counties", 100), ("hospitals", 100), ("health_centers", 100), ("nursing_homes", 100), ("tracts", 5000)]]
     monkeypatch.setattr(rc, "build_sections", lambda sid: [dict(s) for s in secs])
-    monkeypatch.setattr(rc, "TOKEN_BUDGET", 2000)
+    monkeypatch.setattr(rc, "TOKEN_BUDGET", 3000)
     monkeypatch.setattr(rc, "chars_per_token", lambda: 2.0)
 
     class Q:

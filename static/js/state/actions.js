@@ -14,11 +14,20 @@ export function fitFips(fips, opts) {
 
 export function showFindings(resp, finding) {
   const fips = finding ? finding.fips : resp.flagged;
-  app.set({ highlights: fips, highlightLabel: finding ? finding.region : resp.title, highlightQuestion: resp.question || null, metric: resp.metric, year: resp.year, layers: { ...app.get().layers, choropleth: true, terrain: false } });
+  const rel = resp.relationship;
+  app.set({ highlights: fips, highlightLabel: finding ? finding.region : resp.title, highlightQuestion: resp.question || null, highlightNote: null, metric: rel ? rel.x : resp.metric, bivar: rel && !finding ? { x: rel.x, y: rel.y } : null, year: resp.year, layers: { ...app.get().layers, choropleth: true, terrain: false } });
   fitFips(fips, finding ? { maxZoom: 7.2 } : { maxZoom: 5.2, pitch: 40 });
 }
 
-export function clearHighlights() { app.set({ highlights: [], highlightLabel: null, highlightQuestion: null }); }
+// A stand-out fact: its counties on the map, centred, with the reason it is interesting in the banner.
+export function showStandout(resp, st) {
+  app.set({ highlights: st.fips, highlightLabel: st.title, highlightQuestion: resp.question || null,
+    highlightNote: { fact: st.fact, why: st.why }, metric: st.metric, bivar: null, year: resp.year,
+    layers: { ...app.get().layers, choropleth: true, terrain: false } });
+  fitFips(st.fips, { maxZoom: st.fips.length === 1 ? 7.5 : 6.8, pitch: 45 });
+}
+
+export function clearHighlights() { app.set({ highlights: [], highlightLabel: null, highlightQuestion: null, highlightNote: null, bivar: null }); }
 
 export function selectCommunity(fips, { fly = true } = {}) {
   const s = app.get();

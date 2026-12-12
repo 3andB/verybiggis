@@ -97,3 +97,32 @@
 .ask-public-note{margin:0;padding:6px 14px;font-size:11.5px;color:var(--ink-mute);border-top:1px solid var(--line,rgba(255,255,255,.08))}
 .turn-public{margin:4px 0}
 @media (max-width:760px){.ws-left-stack{top:120px;width:calc(100% - 28px);max-height:45%}}
+
+/* Two indicators on one map (bivariate) */
+.bivar-legend{max-width:230px}
+.bivar-legend .legend-title{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.bivar-wrap{display:flex;align-items:center;gap:6px;margin:6px 0 2px}
+.bivar-y{writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;color:var(--ink-mute)}
+.bivar-grid{display:grid;grid-template-columns:repeat(3,22px);grid-template-rows:repeat(3,22px);gap:2px}
+.bivar-grid i{display:block;border-radius:2px}
+.bivar-x{font-size:11px;color:var(--ink-mute);margin:0 0 4px 18px}
+
+/* County scatter in cross-topic answers */
+.chart.scatter svg{width:100%;height:auto;display:block}
+.chart.scatter .ax{stroke:var(--line);stroke-width:1}
+.chart.scatter .pt{fill:var(--teal-300);opacity:.35}
+.chart.scatter .pt.hot{fill:var(--amber-400);opacity:.95;cursor:pointer}
+.chart.scatter .tick,.chart.scatter .lab{fill:var(--ink-mute);font-size:10px}
+.chart.scatter .dot{display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle}
+.chart.scatter .dot.hot{background:var(--amber-400)}
+.resp-rel h5{margin:12px 0 4px;font-size:13px}
+
+/* Stand-out facts */
+.standouts{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.standout{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);cursor:pointer;font:inherit}
+.standout:hover,.standout.is-on{border-color:var(--amber-400);background:rgba(242,176,69,.07)}
+.standout .st-num{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:600;background:var(--amber-400);color:#1a1206}
+.standout .st-body{flex:1;display:grid;gap:3px;font-size:13px;line-height:1.45}
+.standout .st-body em{font-style:normal;color:var(--ink-mute)}
+.hl-note{display:grid;gap:3px;margin-top:4px;font-size:12.5px;line-height:1.45;max-width:520px}
+.hl-why{color:var(--ink-mute)}

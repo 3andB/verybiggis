@@ -5,6 +5,8 @@ across questions; only the short conversation tail changes.
 """
 import os
 import random
+
+import relationships
 import threading
 
 from sqlalchemy import func
@@ -39,6 +41,13 @@ DATASETS = {
     "cms-nursing-homes": {"name": "Nursing Home Provider Information", "owner": "CMS", "vintage": "Oct 2026"},
     "hrsa-health-centers": {"name": "Health Center Service Delivery Sites (FQHC + look-alike)", "owner": "HRSA", "vintage": "Nov 2026"},
     "census-gazetteer": {"name": "County internal points", "owner": "U.S. Census Bureau", "vintage": "2024 Gazetteer"},
+    "bls-laus": {"name": "Local Area Unemployment Statistics", "owner": "BLS", "vintage": "annual 2020–2024"},
+    "bls-qcew": {"name": "Quarterly Census of Employment and Wages", "owner": "BLS", "vintage": "2025 annual"},
+    "bea-income": {"name": "Personal income by county (CAINC1)", "owner": "BEA", "vintage": "latest published year"},
+    "acs": {"name": "American Community Survey 5-year (income, poverty, housing)", "owner": "U.S. Census Bureau", "vintage": "2020–2024"},
+    "fhfa-hpi": {"name": "House Price Index, annual county", "owner": "FHFA", "vintage": "through 2025"},
+    "census-permits": {"name": "Building Permits Survey", "owner": "U.S. Census Bureau", "vintage": "2025"},
+    "census-pep": {"name": "Population Estimates", "owner": "U.S. Census Bureau", "vintage": "Vintage 2025"},
     "verybiggis-derived": {"name": "Derived indicators (per-10k rates, ER distance, access-gap index)", "owner": "verybiggis from the above", "vintage": "computed at snapshot build"},
 }
 
@@ -56,6 +65,13 @@ COUNTY_COLS = [  # (header, data key)
     ("nf", "nursing_facilities_2024"), ("fqhc", "fqhc_sites"),
     ("hpsa_pc", "hpsa_primary_care_2025"), ("hpsa_dent", "hpsa_dental_2025"),
     ("hpsa_mh", "hpsa_mental_health_2025"), ("rucc", "rucc_2023"), ("er_mi", "drive"), ("gap", "shortage"),
+    # economy (topics_data.py)
+    ("unemp", "unemployment"), ("jobchg", "jobGrowth"), ("medinc", "income"), ("pcinc", "pc_income"),
+    ("pov100", "poverty_acs"), ("popchg", "pop_change"), ("distress", "econDistress"),
+    # housing
+    ("rentburden", "housingBurden"), ("rent2inc", "rentToIncome"), ("homeval", "homeValue"), ("rent", "medianRent"),
+    ("hpi5", "hpiGrowth5"), ("permits1k", "permitsPer1k"), ("vacant", "vacancy"), ("renters", "renterShare"),
+    ("pressure", "housingPressure"),
 ]
 
 HOSPITAL_TYPES = {
@@ -73,11 +89,19 @@ pcp=primary-care physicians (AHRF 2023); pcp10k=per 10,000 residents; np/np10k=n
 dent=dentists; psych=psychiatrists; hosp=hospitals (AHRF 2023); hospbeds=hospital beds; stgh=short-term general hospitals; rhc=rural health clinics;
 nf=nursing facilities; fqhc=HRSA health-center service sites in county; hpsa_pc/hpsa_dent/hpsa_mh=HRSA shortage designation 0 none, 1 whole county, 2 part;
 rucc=USDA rural-urban continuum code 1 (large metro) .. 9 (most rural); er_mi=straight-line miles from county internal point to nearest hospital with an emergency department;
-gap=verybiggis healthcare access-gap index 0-100 (higher = larger gap; see methodology). Blank = not reported.
+gap=verybiggis healthcare access-gap index 0-100 (higher = larger gap; see methodology).
+Economy: unemp=unemployment rate % (BLS LAUS, latest annual); jobchg=% change in jobs vs prior year (BLS QCEW);
+medinc=median household income $ (ACS 2020-24); pcinc=per-capita personal income $ (BEA); pov100=% below the poverty line (ACS);
+popchg=% population change 2020-2025 (Census estimates); distress=verybiggis economic distress index 0-100 (higher = more distress).
+Housing: rentburden=% of renter households paying 30%+ of income on rent; rent2inc=12 x median rent / median household income %;
+homeval=median home value $; rent=median gross rent $/month; hpi5=% home price change over 5 years (FHFA);
+permits1k=new housing units permitted per 1,000 residents (latest year); vacant=% of homes vacant; renters=% of households renting;
+pressure=verybiggis housing pressure index 0-100 (higher = more pressure). Blank = not reported or not yet built.
 hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
 nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
 tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
-pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1."""
+pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1.
+""" + relationships.LEGEND
 
 
 def _fmt(v):
@@ -110,9 +134,11 @@ def build_sections(snapshot_id):
     nh = [f for f in facilities if f.kind == "nursing_home"]
     fq = [f for f in facilities if f.kind == "fqhc"]
 
+    rel_text, rel_rows = relationships.build_section([(c.fips, c.data) for c in counties])
     sections = [
         {"key": "counties", "label": "Counties", "rows": len(county_rows),
          "text": _csv([h for h, _ in COUNTY_COLS], county_rows)},
+        {"key": "relationships", "label": "Cross-topic relationships", "rows": rel_rows, "text": rel_text},
         {"key": "hospitals", "label": "Hospitals", "rows": len(hosp),
          "text": _csv(["ccn", "name", "city", "st", "county_fips", "type", "er", "beds", "rating", "lon", "lat"],
                       [[f.source_id, f.name, f.city, f.st, f.county_fips,
@@ -168,7 +194,7 @@ def get_package(snap: ContextSnapshot):
         if key in _cache:
             return _cache[key]
     sections = build_sections(snap.id)
-    head = "# verybiggis national healthcare-access context package\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    head = "# verybiggis national community context package (healthcare, economy, housing)\n\n" + _methodology(snap) + "\n\n" + LEGEND
     cpt = chars_per_token()
     budget_chars = int(TOKEN_BUDGET * cpt)
     notes = []

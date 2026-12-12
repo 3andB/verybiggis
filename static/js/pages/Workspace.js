@@ -9,6 +9,7 @@ import { initials } from '../components/ui/chrome.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
 import { countyLayer, outlineLayer, terrainLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer } from '../components/map/layers.js';
 import { NavControls, LevelSwitch, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } from '../components/map/controls.js';
+import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
 import { PublicStage } from '../components/research/PublicStage.js';
 import { CONFIG } from '../services/config.js';
@@ -43,7 +44,7 @@ export function Workspace() {
     const out = [];
     if (s.layers.terrain) out.push(terrainLayer({ geo: geo.geo, model }));
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
-    if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.05, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.05, 2 ** (3.8 - cam.zoom))) }));
     if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
     if (s.layers.drivetime && selectedC) out.push(drivetimeLayer({ county: selectedC }));
     if (s.layers.facilities) out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
@@ -156,20 +157,23 @@ export function Workspace() {
       ${CONFIG.research === 'live' && html`<${PublicStage} />`}
       ${s.highlightLabel && html`<div class=${`hl-banner float-panel ${s.highlightQuestion ? 'has-q' : ''}`}><span class="dot-warm"></span>
         <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
-          <span class="hl-what">Showing <strong>${s.highlightLabel}</strong>${s.highlights.length ? ` · ${s.highlights.length} ${s.highlights.length === 1 ? 'county' : 'counties'}` : ''}</span></span>
+          <span class="hl-what">Showing <strong>${s.highlightLabel}</strong>${s.highlights.length ? ` · ${s.highlights.length} ${s.highlights.length === 1 ? 'county' : 'counties'}` : ''}</span>
+          ${s.highlightNote && html`<span class="hl-note"><span class="hl-fact">${s.highlightNote.fact}</span>
+            ${s.highlightNote.why && html`<span class="hl-why"><strong>Why it stands out:</strong> ${s.highlightNote.why}</span>`}</span>`}</span>
         <button class="text-link small" onClick=${clearHighlights}>Clear</button></div>`}
       </div>
       ${s.comparePick && html`<div class="hl-banner float-panel is-pick"><${Icon} name="columns" size=${16} /><span>Click a second community to compare</span><button class="text-link small" onClick=${() => app.set({ comparePick: false })}>Cancel</button></div>`}
 
       ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[...new Set([...topic.metrics, 'density', 'share65', 'poverty', 'shortage'])]}
-        onMetric=${m => app.set({ metric: m })} onClose=${() => setLayerOpen(false)}
+        onMetric=${m => app.set({ metric: m, bivar: null })} onClose=${() => setLayerOpen(false)}
         onToggle=${(id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain' && v) api?.setPitch(60); }} />`}
 
       <div class="ws-right-tools">
         <${NavControls} api=${api} bearing=${cam.bearing} pitch=${cam.pitch} full=${s.mapFull} onFull=${toggleFull} />
       </div>
       <div class="ws-bottom">
-        <${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Terrain relief shown · illustrative' : undefined} />
+        ${s.bivar ? html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`
+          : html`<${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Terrain relief shown · illustrative' : undefined} />`}
         <${TimeSlider} year=${s.year} metric=${s.metric} onChange=${y => app.set({ year: y })} />
       </div>
       ${!panelOpen && !s.mapFull && html`<button class="panel-reopen btn btn-primary" onClick=${() => { app.set({ panelOpen: true }); setTimeout(() => api?.resize(), 50); }}><${Icon} name="spark" size=${18} /><span>Ask verybiggis</span></button>`}

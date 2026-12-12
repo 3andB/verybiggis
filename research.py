@@ -50,12 +50,32 @@ LAYER_METRICS = {
                   "fmt": "pct", "sense": "need", "ramp": "ember"},
     "density": {"label": "Population density", "short": "Density", "unit": "people per sq mi",
                 "fmt": "int", "sense": "neutral", "ramp": "tide", "log": True},
+    # Economy (topics_data.py)
+    "econDistress": {"label": "Economic distress", "short": "Distress", "unit": "index, 0–100 (higher = more distress)",
+                     "fmt": "int", "sense": "need", "ramp": "ember", "topic": "economy"},
+    "unemployment": {"label": "Unemployment rate", "short": "Unemployment", "unit": "% of labor force",
+                     "fmt": "pct", "sense": "need", "ramp": "ember", "topic": "economy"},
+    "jobGrowth": {"label": "One-year job change", "short": "Job change", "unit": "% change in jobs",
+                  "fmt": "signed", "sense": "good", "ramp": "tide", "topic": "economy"},
+    "income": {"label": "Median household income", "short": "Income", "unit": "dollars",
+               "fmt": "usd", "sense": "good", "ramp": "tide", "topic": "economy"},
+    # Housing
+    "housingPressure": {"label": "Housing pressure", "short": "Pressure", "unit": "index, 0–100 (higher = more pressure)",
+                        "fmt": "int", "sense": "need", "ramp": "ember", "topic": "housing"},
+    "housingBurden": {"label": "Renters paying 30%+ of income", "short": "Rent burden", "unit": "% of renter households",
+                      "fmt": "pct", "sense": "need", "ramp": "ember", "topic": "housing"},
+    "homeValue": {"label": "Median home value", "short": "Home value", "unit": "dollars",
+                  "fmt": "usd", "sense": "neutral", "ramp": "tide", "log": True, "topic": "housing"},
+    "hpiGrowth5": {"label": "Five-year home price growth", "short": "Price growth", "unit": "% change",
+                   "fmt": "signed", "sense": "need", "ramp": "ember", "topic": "housing"},
+    "permitsPer1k": {"label": "New homes permitted", "short": "Permits", "unit": "units per 1,000 residents",
+                     "fmt": "one", "sense": "good", "ramp": "tide", "topic": "housing"},
 }
 
 SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["answerable", "title", "summary", "metric", "findings", "flagged", "stats", "chart",
-                 "needs", "further", "datasets_used", "limitations"],
+                 "needs", "further", "datasets_used", "limitations", "relationship", "standouts"],
     "properties": {
         "answerable": {"type": "boolean"},
         "title": {"type": "string"},
@@ -78,12 +98,31 @@ SCHEMA = {
         "further": {"type": "array", "items": {"type": "string"}},
         "datasets_used": {"type": "array", "items": {"type": "string", "enum": list(DATASETS)}},
         "limitations": {"type": "array", "items": {"type": "string"}},
+        "standouts": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["title", "fact", "why", "fips", "metric"],
+            "properties": {"title": {"type": "string"}, "fact": {"type": "string"}, "why": {"type": "string"},
+                           "fips": {"type": "array", "items": {"type": "string"}},
+                           "metric": {"type": "string", "enum": list(LAYER_METRICS)}}}},
+        # Cross-topic questions ("how do X and Y relate"): applies=false otherwise.
+        "relationship": {"type": "object", "additionalProperties": False,
+                         "required": ["applies", "x_metric", "y_metric", "rho", "summary", "both_need", "x_only",
+                                      "y_only", "peers"],
+                         "properties": {
+                             "applies": {"type": "boolean"},
+                             "x_metric": {"type": "string", "enum": list(LAYER_METRICS)},
+                             "y_metric": {"type": "string", "enum": list(LAYER_METRICS)},
+                             "rho": {"type": "number"},
+                             "summary": {"type": "string"},
+                             "both_need": {"type": "array", "items": {"type": "string"}},
+                             "x_only": {"type": "array", "items": {"type": "string"}},
+                             "y_only": {"type": "array", "items": {"type": "string"}},
+                             "peers": {"type": "array", "items": {"type": "string"}}}},
     },
 }
 
-SYSTEM_PROMPT = """You are verybiggis, a geographic intelligence analyst for U.S. healthcare access.
-You are given ONE complete national context package: every U.S. county with health-workforce, vulnerability and
-facility indicators, every CMS hospital, every HRSA health-center site, every CMS nursing home and every census
+SYSTEM_PROMPT = """You are verybiggis, a geographic intelligence analyst for U.S. communities: healthcare access,
+economy and housing. You are given ONE complete national context package: every U.S. county with health-workforce,
+vulnerability, facility, economic and housing indicators, every CMS hospital, every HRSA health-center site, every CMS nursing home and every census
 tract's social-vulnerability profile, all sourced through GeoAmCan. Analyse across the whole package at once:
 compare places nationally, find regional patterns, and use tracts or facility rows when they sharpen a finding.
 
@@ -95,13 +134,29 @@ Rules:
 - flagged: every county your answer highlights (up to ~400).
 - metric: the map layer that best shows your answer: distance / emergency care -> drive; doctors, clinicians or
   provider supply -> providers; overall access or need -> shortage; older adults -> share65; poverty -> poverty;
-  insurance -> uninsured. Use density ONLY when the question is about where people live or population density.
+  insurance -> uninsured; jobs, unemployment or economic hardship -> econDistress, unemployment or jobGrowth;
+  income -> income; housing costs or affordability -> housingPressure or housingBurden; home prices -> homeValue or
+  hpiGrowth5; new construction -> permitsPer1k. Use density ONLY when the question is about where people live.
+- When a question connects topics (e.g. health and the economy), compare the indicators county by county and describe
+  how they move together, using exact counts of counties in each combination. Describe associations, not causes:
+  "counties with X also tend to have Y", never "X causes Y" or "improving X will raise Y".
 - stats: 3-4 headline numbers (value as a short display string). chart: 3-8 comparable rows, include a national
   median or average row when meaningful; value is numeric, display is formatted.
 - needs: concrete, practical needs the evidence points to. further: 3 good follow-up questions.
 - If the data cannot answer the question, set answerable=false, explain why in summary, and suggest what could be
   asked instead. Out-of-scope requests (non-geographic, harmful, or unrelated to communities) get answerable=false.
 - Plan briefly and keep reasoning focused on the evidence the question needs; then answer within the schema.
+- relationship: for questions about how two topics or indicators relate (e.g. economy and health), set applies=true,
+  pick x_metric and y_metric from the map layers, quote rho from the relationships section, explain the pattern in
+  summary (2-4 sentences, association not causation), list counties high-need on both (both_need, up to ~150 FIPS),
+  on x only and on y only (up to ~60 each), and peers: 2-4 sentences comparing similar counties that differ on x and
+  how y differs ("counties like A but with higher income tend to ..."). Otherwise applies=false with empty lists,
+  rho 0, any metrics, empty summary.
+- standouts: exactly 5 stand-out facts a curious reader would want to click, each about specific places
+  (1-12 county FIPS). title: 3-7 words. fact: one sentence with a concrete number from the package (e.g. "Humphreys
+  County, MS has 0.9 primary-care doctors per 10,000 residents, a fifth of the national median"). why: 1-2 sentences
+  on why it matters or is surprising (an outlier, a contradiction, an unexpected pair, a place beating its odds).
+  metric: the layer that best shows it. Make the 5 varied: different regions and angles, at least one positive.
 - Describe communities respectfully: conditions and needs, not the worth of a place. Note uncertainty honestly
   (e.g. straight-line distance is not drive time; AHRF counts can lag)."""
 
@@ -142,6 +197,8 @@ def _user_tail(question, ctx, history, pkg):
 _METRIC_WORDS = [("drive", r"\b(distance|far|miles|drive|travel|emergency|\ber\b|hospital)"),
                  ("providers", r"\b(doctor|physician|clinician|provider|primary.care|pcp)"),
                  ("uninsured", r"\b(insur|uninsur|coverage)"), ("share65", r"\b(older|elder|senior|65|aging|ageing)"),
+                 ("housingPressure", r"\b(housing|rent|afford|home price|homeless)"),
+                 ("econDistress", r"\b(job|unemploy|econom|wage|left behind)"),
                  ("poverty", r"\b(poverty|poor|income)")]
 
 
@@ -181,6 +238,23 @@ def _validate(raw, pkg, question, usage, model, latency_s):
         rows.append({"label": label, "value": float(r.get("value") or 0), "display": r.get("display") or "",
                      "tone": "base" if re.search(r"national|median|average|u\.s\.", label, re.I) else "warm"})
     used = [DATASETS[k] for k in dict.fromkeys(raw.get("datasets_used") or []) if k in DATASETS]
+    standouts = []
+    for st in raw.get("standouts") or []:
+        fips = clean(st.get("fips"), 12)
+        if fips and st.get("fact"):
+            m = st.get("metric") if st.get("metric") in LAYER_METRICS else metric
+            standouts.append({"title": st.get("title") or "Stand-out", "fact": st["fact"], "why": st.get("why") or "",
+                              "fips": fips, "metric": m})
+    standouts = standouts[:5]
+    r = raw.get("relationship") or {}
+    rel = None
+    if r.get("applies") and r.get("x_metric") in LAYER_METRICS and r.get("y_metric") in LAYER_METRICS \
+            and r["x_metric"] != r["y_metric"]:
+        rel = {"x": r["x_metric"], "y": r["y_metric"], "rho": max(-1.0, min(1.0, float(r.get("rho") or 0))),
+               "summary": r.get("summary") or "", "peers": r.get("peers") or [],
+               "both": clean(r.get("both_need"), 300), "x_only": clean(r.get("x_only"), 120),
+               "y_only": clean(r.get("y_only"), 120)}
+        flagged = clean(flagged + rel["both"], 600)
     prompt_tokens = usage.get("prompt_tokens")
     details = usage.get("completion_tokens_details") or {}
     sec = {s["key"]: s for s in pkg["sections"]}
@@ -196,7 +270,8 @@ def _validate(raw, pkg, question, usage, model, latency_s):
     tokens_txt = (f"{prompt_tokens:,} tokens sent to SubQ Savant (measured)" if prompt_tokens
                   else f"≈ {pkg['est_tokens']:,} tokens (estimated)")
     return {
-        "id": f"r{int(time.time() * 1000):x}", "question": question, "intent": "live", "topic": "healthcare",
+        "id": f"r{int(time.time() * 1000):x}", "question": question, "intent": "live",
+        "topic": LAYER_METRICS.get(metric, {}).get("topic", "healthcare"),
         "metric": metric, "year": 2024, "state": None,
         "title": raw.get("title") or "Research result", "summary": raw.get("summary") or "",
         "answerable": bool(raw.get("answerable", True)),
@@ -205,7 +280,7 @@ def _validate(raw, pkg, question, usage, model, latency_s):
                   "unit": (raw.get("chart") or {}).get("unit") or "", "rows": rows},
         "needs": (raw.get("needs") or [])[:6], "further": (raw.get("further") or [])[:4],
         "scenario": False, "evidence": used or list(DATASETS.values())[:3], "flagged": flagged,
-        "simulated": False, "context": context,
+        "simulated": False, "context": context, "relationship": rel, "standouts": standouts,
         "transparency": {
             "datasets": used or list(DATASETS.values()),
             "areas": (f"{sec.get('counties', {}).get('rows', 0):,} counties"
@@ -214,7 +289,9 @@ def _validate(raw, pkg, question, usage, model, latency_s):
             "records": f"{total_rows:,} rows across {len(pkg['sections'])} tables",
             "tokens": tokens_txt,
             "vintage": "SVI 2022 · AHRF 2024–25 · CMS Nov 2026 · HRSA Nov 2026",
-            "limitations": (raw.get("limitations") or [])[:6] + pkg["notes"] + [
+            "limitations": (raw.get("limitations") or [])[:6] + pkg["notes"] + (
+                ["Relationships describe how indicators move together across counties; they do not show cause and "
+                 "effect, and improving one will not necessarily change the other."] if rel else []) + [
                 "Distance to emergency care is straight-line from a county's internal point, not road drive time.",
                 "AI-generated analysis: verify important figures against the cited sources before acting on them.",
             ],
@@ -492,8 +569,10 @@ ROUTER_SCHEMA = {
 }
 
 ROUTER_PROMPT = """You are the conversational front desk of verybiggis, a geographic intelligence app about U.S.
-healthcare access. Heavy national analysis is done by SubQ Savant, which reads a ~2-3 million token package with
-every county, hospital, health-center site, nursing home and census tract (data from GeoAmCan). You decide each turn.
+communities: healthcare access, the economy and housing (education, community resilience and public investment are
+coming soon and still use illustrative data). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
+token package with every county (health, economic and housing indicators), hospital, health-center site, nursing home
+and census tract (data from GeoAmCan). You decide each turn.
 
 route = "chat" when you can answer well right now from what you are given: greetings, how the app works, what a
 dataset/indicator/method means, clarifying or explaining the previous answer, or a fact about the selected county or
@@ -515,7 +594,7 @@ While SubQ is busy, be a helpful companion: you can explain what the current pub
 what the data package contains, how the Healthcare access gap index is built, and help the user build a better
 question. Use only the facts given below.
 
-Out-of-scope or harmful requests: route "chat" and politely steer back to communities and healthcare access.
+Out-of-scope or harmful requests: route "chat" and politely steer back to communities.
 suggestions: up to 3 short follow-up questions the user might ask next (empty list is fine)."""
 
 
@@ -539,6 +618,9 @@ def _status_block(ip):
     if mine:
         lines.append(f"THIS USER has a question waiting at position {_line_position(mine) + 1}: \"{mine.question}\".")
     lines.append("Healthcare access gap (shortage) index: " + HEALTH_FORMULAS["shortage"])
+    from topics_data import FORMULAS as TOPIC_FORMULAS
+    lines.append("Economic distress index: " + TOPIC_FORMULAS["econDistress"])
+    lines.append("Housing pressure index: " + TOPIC_FORMULAS["housingPressure"])
     lines.append("Each analysis sends SubQ Savant the WHOLE national package in one context (no retrieval): all 3,144 "
                  "counties with 37 indicators, every CMS hospital, HRSA health-center site, nursing home and 84,120 census "
                  "tracts — about 2.8 million tokens — so it can compare every place at once.")
@@ -771,26 +853,30 @@ def health_layers():
     snap = latest_snapshot()
     if not snap:
         return jsonify(error="No data snapshot yet"), 503
-    etag = f'"layers-{snap.id}"'
+    # Topics are rebuilt onto the same snapshot, so the version includes their build times.
+    ver = f"{snap.id}-" + "-".join(sorted(str(t.get("built_at", "")) for t in ((snap.sources or {}).get("topics") or {}).values()))
+    etag = f'"layers-{hashlib.sha1(ver.encode()).hexdigest()[:12]}"'
     if request.headers.get("If-None-Match") == etag:
         return Response(status=304, headers={"ETag": etag})
-    if snap.id not in _layers_cache:
-        ids = list(LAYER_METRICS)
+    if ver not in _layers_cache:
         counties = CountyHealth.query.filter_by(snapshot_id=snap.id).order_by(CountyHealth.fips).all()
+        # Only layers with real values; the rest stay illustrative in the frontend until their topic is built.
+        ids = [m for m in LAYER_METRICS if any(c.data.get(m) is not None for c in counties)]
         rows = [[c.fips] + [c.data.get(m) for m in ids] for c in counties]
         # Observed yearly population points for the timeline: {fips: [{year: pop}, {year: pop65}]}
-        series = {c.fips: [c.data["series"]["pop"], c.data["series"]["pop65"]] for c in counties
-                  if c.data.get("series")}
+        series = {c.fips: [c.data["series"]["pop"], c.data["series"]["pop65"],
+                           c.data["series"].get("unemployment") or {}, c.data["series"].get("hpi") or {}]
+                  for c in counties if c.data.get("series")}
         _layers_cache.clear()
-        _layers_cache[snap.id] = json.dumps({
+        _layers_cache[ver] = json.dumps({
             "snapshot": snap.id, "built_at": snap.built_at.strftime("%Y-%m-%d"),
-            "metrics": {k: dict(v, source=(snap.sources.get("formulas") or {}).get(k, "")) for k, v in LAYER_METRICS.items()},
+            "metrics": {k: dict(LAYER_METRICS[k], source=(snap.sources.get("formulas") or {}).get(k, "")) for k in ids},
             "columns": ids, "rows": rows,
             "series": series, "series_sources": (snap.sources or {}).get("series"),
             "pcp_col": "pcp_physicians_2023",
             "pcp": {c.fips: c.data.get("pcp_physicians_2023") for c in counties},
         }, separators=(",", ":"))
-    return Response(_layers_cache[snap.id], mimetype="application/json",
+    return Response(_layers_cache[ver], mimetype="application/json",
                     headers={"ETag": etag, "Cache-Control": "public, max-age=300"})
 
 

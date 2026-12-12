@@ -95,6 +95,14 @@ def build_health_series():
     build_series(echo=click.echo)
 
 
+@app.cli.command("build-topic")
+@click.argument("name", type=click.Choice(["economy", "housing"]))
+def build_topic_cmd(name):
+    """Attach a topic's real county indicators and composite to the latest snapshot."""
+    from topics_data import build_topic
+    build_topic(name, echo=click.echo)
+
+
 @app.cli.command("geoamcan-export-check")
 @click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
 @click.option("--datasets", default="acs")

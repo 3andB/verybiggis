@@ -3,11 +3,14 @@ import { html, useState } from '../../lib/preact.js';
 import { Icon } from '../ui/Icon.js';
 import { ContextMeter } from './ContextMeter.js';
 import { BarRows } from '../charts/charts.js';
+import { ScatterChart } from './ScatterChart.js';
+import { METRICS } from '../../data/topics.js';
 import { openModal } from '../../state/store.js';
-import { showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
+import { showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
 
 export function ResponseView({ r, onAsk }) {
   const [activeFinding, setActive] = useState(null);
+  const [activeSt, setActiveSt] = useState(null);
   const compare = () => {
     const a = r.findings[0]?.fips[0], b = r.findings[1]?.fips[0] || r.findings[0]?.fips[1];
     if (a && b) compareCommunities(a, b);
@@ -25,6 +28,18 @@ export function ResponseView({ r, onAsk }) {
       <h4>Executive summary</h4>
       <p class="resp-summary">${r.summary}</p>
     </section>
+
+    ${r.standouts?.length > 0 && html`<section class="resp-block">
+      <h4>Stand-out facts</h4>
+      <ol class="standouts">${r.standouts.map((st, i) => html`<li>
+        <button class=${`standout ${activeSt === i ? 'is-on' : ''}`} aria-pressed=${String(activeSt === i)}
+          onClick=${() => { setActiveSt(i); showStandout(r, st); }} aria-label=${`Show on the map: ${st.title}`}>
+          <span class="st-num">${i + 1}</span>
+          <span class="st-body"><strong>${st.title}</strong><span>${st.fact}</span>
+            ${activeSt === i && st.why && html`<em>${st.why}</em>`}</span>
+          <${Icon} name="arrowR" size=${14} />
+        </button></li>`)}</ol>
+    </section>`}
 
     <div class="resp-stats">
       ${r.stats.map(s => html`<div class="stat"><strong>${s.value}</strong><span>${s.label}</span><small>${s.note}</small></div>`)}
@@ -46,6 +61,16 @@ export function ResponseView({ r, onAsk }) {
         </li>`)}
       </ul>
     </section>
+
+    ${r.relationship && html`<section class="resp-block resp-rel">
+      <h4>How ${METRICS[r.relationship.x]?.label} and ${METRICS[r.relationship.y]?.label} relate</h4>
+      <p>${r.relationship.summary}</p>
+      <${ScatterChart} model=${model} rel=${r.relationship} year=${r.year} />
+      ${r.relationship.peers?.length > 0 && html`<h5>Similar places, different outcomes</h5>
+        <ul class="needs">${r.relationship.peers.map(p => html`<li>${p}</li>`)}</ul>`}
+      <p class="small muted">Association across counties, not cause and effect: improving one indicator will not necessarily move the other.</p>
+      <button class="btn btn-ghost btn-sm" onClick=${() => showFindings(r)}>Show both on the map</button>
+    </section>`}
 
     <section class="resp-block">
       <h4>Key comparison</h4>

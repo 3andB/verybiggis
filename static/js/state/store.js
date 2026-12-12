@@ -32,6 +32,8 @@ export const app = createStore({
   highlights: [],          // fips highlighted by research findings
   highlightLabel: null,
   highlightQuestion: null, // the question whose answer is on the map
+  bivar: null, // {x, y}: two indicators on one map
+  highlightNote: null, // {fact, why} for a clicked stand-out fact
   panelOpen: true,
   panelTab: 'ask',         // 'ask' | 'profile'
   sidebarCollapsed: false,
