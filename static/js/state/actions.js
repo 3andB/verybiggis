@@ -104,18 +104,36 @@ export function playFactTour() {
 }
 
 // ---- Replays
-let sceneTimer = 0, yearTimer = 0;
-function clearTimers() { clearTimeout(sceneTimer); clearInterval(yearTimer); }
+let sceneTimer = 0, yearTimer = 0, driftTimer = 0;
+function clearTimers() { clearTimeout(sceneTimer); clearInterval(yearTimer); clearTimeout(driftTimer); }
 
-function applyScene(resp, sc) {
+// Every scene gets its own camera angle, and the camera keeps drifting slowly while the scene is on screen,
+// so the map always moves between findings, even when two findings cover the same counties.
+const ANGLES = [[-18, 52], [10, 44], [-6, 58], [18, 48], [-12, 55], [4, 42]];
+const MOVE_MS = 1800;
+function drift(i, duration) {
+  const map = mapApi.current?.map;
+  if (!map || duration < MOVE_MS + 1500) return;
+  driftTimer = setTimeout(() => {
+    if (!app.get().story?.playing) return;
+    const dir = i % 2 ? -1 : 1;
+    const b = Math.max(-28, Math.min(28, map.getBearing() + dir * 9));
+    map.easeTo({ bearing: b, zoom: map.getZoom() + 0.22, pitch: Math.min(62, map.getPitch() + 4),
+      duration: duration - MOVE_MS - 200, easing: t => t, essential: true });
+  }, MOVE_MS + 100);
+}
+
+function applyScene(resp, sc, i = 0) {
   const cur = app.get();
   app.set({ highlights: sc.fips || [], highlightLabel: sc.label, highlightQuestion: resp.question || null, highlightNote: null,
     metric: sc.metric, bivar: sc.bivar || null, year: sc.timeline ? sc.timeline[0] : (resp.year || cur.year),
     storyTopics: resultTopics(resp), mapAnalysis: miniOf(resp), layers: { ...cur.layers, choropleth: true, terrain: false } });
   setTopicQuiet(topicOfMetric(sc.bivar ? sc.bivar.x : sc.metric));
   if (sc.reveal) animateReveal();
-  if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(1800);
-  else fitFips(sc.fips, { maxZoom: sc.maxZoom || 6.8, pitch: 45 });
+  const [bearing, pitch] = ANGLES[i % ANGLES.length];
+  if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(MOVE_MS, { bearing, pitch });
+  else fitFips(sc.fips, { maxZoom: sc.maxZoom || 6.8, pitch, bearing, duration: MOVE_MS });
+  drift(i, sc.duration);
   if (sc.timeline) {
     yearTimer = setInterval(() => {
       const y = app.get().year;
@@ -131,7 +149,7 @@ function runScene(i) {
   const sc = st.scenes[i];
   if (!sc) return;
   app.set({ story: { ...st, i, at: Date.now() } });
-  applyScene(st.resp, sc);
+  applyScene(st.resp, sc, i);
   if (st.playing && i < st.scenes.length - 1) sceneTimer = setTimeout(() => runScene(i + 1), sc.duration);
   else if (st.playing && st.show) sceneTimer = setTimeout(nextShowAnalysis, sc.duration);
   else if (i === st.scenes.length - 1) app.set({ story: { ...app.get().story, playing: false } });
@@ -195,7 +213,7 @@ export function playStory(resp, { auto = false, start = 0, show = false } = {}) 
 // Any pause is the visitor taking over: show mode ends until they press play again.
 export function pauseStory() {
   const st = app.get().story;
-  if (st?.playing || st?.show) { clearTimers(); app.set({ story: { ...st, playing: false, show: false } }); }
+  if (st?.playing || st?.show) { clearTimers(); mapApi.current?.map?.stop(); app.set({ story: { ...st, playing: false, show: false } }); }
 }
 // Play again = resume the show from here (the last scene moves on to the next analysis).
 export function resumeStory() {
@@ -212,7 +230,7 @@ export function stepStory(d) {
   runScene(i);
 }
 export function gotoScene(i) { const st = app.get().story; if (st) { app.set({ story: { ...st, playing: false, show: false } }); runScene(i); } }
-export function stopStory() { clearTimers(); app.set({ story: null }); }
+export function stopStory() { clearTimers(); mapApi.current?.map?.stop(); app.set({ story: null }); }
 
 export function showFindings(resp, finding) {
   pauseStory();

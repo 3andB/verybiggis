@@ -91,7 +91,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
       zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
       resetNorth: () => map.easeTo({ bearing: 0, pitch: 0, duration: 700 }),
       setPitch: p => map.easeTo({ pitch: p, duration: 800 }),
-      home: (duration = 1600) => map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true }),
+      home: (duration = 1600, extra = {}) => map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true, ...extra }),
       resize: () => map.resize(),
     };
     // Smoother mouse: gentler wheel steps and a soft glide after a drag.
