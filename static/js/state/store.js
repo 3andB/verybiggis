@@ -47,6 +47,8 @@ export const app = createStore({
   mapFull: false,
   conversation: [],        // [{id, question, status, stage, response}]
   pendingQuestion: null,   // question queued from homepage
+  draftQuestion: null,     // text to put in the chat box (not sent)
+  mobileSheet: false,      // phones: chat sheet open
   // saved research + user
   saved: persist.get('saved', null),
   user: persist.get('user', { name: 'Guest explorer', email: '', role: 'Curious citizen', guest: true }),

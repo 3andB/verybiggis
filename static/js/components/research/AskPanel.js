@@ -85,6 +85,8 @@ export function AskPanel() {
   const running = convo.some(m => m.status === 'running' && !m.job);
 
   useEffect(() => { if (pending) { app.set({ pendingQuestion: null }); ask(pending); } }, [pending]);
+  const draft = useApp(s => s.draftQuestion);
+  useEffect(() => { if (draft) { app.set({ draftQuestion: null }); setQ(draft); setTimeout(() => document.getElementById('ask-q')?.focus(), 50); } }, [draft]);
   useEffect(() => {
     const el = scroller.current; if (!el) return;
     const last = el.querySelector('.turn:last-child');

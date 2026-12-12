@@ -86,3 +86,14 @@ def test_history_and_facts_have_no_private_fields():
         for st in f["standouts"]:
             assert set(st) == {"title", "fact", "why", "fips", "metric", "topic", "analysis"}
             assert set(st["analysis"]) == {"id", "title", "question", "prompt_tokens", "reasoning_tokens", "latency_s", "topics"}
+
+
+def test_status_package_lists_sources_without_private_fields():
+    from app import app
+    with app.test_client() as c:
+        d = c.get("/api/public/status").get_json()
+        pkg = d.get("package")
+        if pkg:
+            assert pkg["columns"] > 20 and len(pkg["datasets"]) >= 8
+            assert all(set(x) == {"name", "owner", "vintage"} for x in pkg["datasets"])
+        assert all("ip" not in k for row in d["line"] + d["now"] for k in row)

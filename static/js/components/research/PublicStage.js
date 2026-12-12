@@ -41,10 +41,11 @@ function usePublicStatus() {
           const top = s.latest?.[0]?.id;
           const a = app.get();
           if (seen.current == null) {
-            // First visit to the map: play the latest analysis as a guided replay.
-            if (top && a.route === 'explore' && !localStorage.getItem(SEEN_STORY) && !a.highlights.length && !a.selected) {
+            // Every visit to the map: play the latest analysis right away (the welcome note only on the first visit).
+            if (top && a.route === 'explore' && !a.highlights.length && !a.selected && !a.story) {
+              const first = !localStorage.getItem(SEEN_STORY);
               localStorage.setItem(SEEN_STORY, '1');
-              fetchPublicResult(top).then(r => playStory(r, { auto: true })).catch(() => {});
+              fetchPublicResult(top).then(r => playStory(r, { auto: first })).catch(() => {});
             }
           } else if (top && top !== seen.current) {
             const own = JSON.parse(localStorage.getItem(OWN_JOB_KEY) || 'null');

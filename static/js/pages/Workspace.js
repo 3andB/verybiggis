@@ -12,10 +12,11 @@ import { NavControls, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } f
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
 import { PublicStage, TitleBar, SubQMini } from '../components/research/PublicStage.js';
+import { SubQWindow, QueuePanel, PackageNumbers } from '../components/research/SubQWindow.js';
+import { CountyCard } from '../components/map/CountyCard.js';
 import { RAMPS } from '../data/topics.js';
 import { ramp } from '../lib/util.js';
 import { CONFIG } from '../services/config.js';
-import { CommunityProfile } from '../components/profile/CommunityProfile.js';
 import { TOPICS, METRICS, topicById } from '../data/topics.js';
 import { FACILITY_TYPES, value, population } from '../data/model.js';
 import { formatMetric } from '../data/research.js';
@@ -33,7 +34,9 @@ export function Workspace() {
   const [layerOpen, setLayerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [panelW, setPanelW] = useState(() => Math.round(Math.min(560, Math.max(380, window.innerWidth * 0.3))));
-  const [mobileSheet, setSheet] = useState(false);
+  const phone = useMedia('(max-width: 900px)');
+  const mobileSheet = s.mobileSheet;
+  const setSheet = v => app.set({ mobileSheet: v });
   const topic = topicById(s.topic);
   mapApi.model = model; mapApi.geo = geo.geo;
 
@@ -121,7 +124,6 @@ export function Workspace() {
   const keyResize = e => { if (e.key === 'ArrowLeft') setPanelW(w => Math.min(w + 24, window.innerWidth * 0.55)); if (e.key === 'ArrowRight') setPanelW(w => Math.max(340, w - 24)); };
 
   const panelOpen = s.panelOpen && !s.mapFull;
-  const showProfile = s.panelTab === 'profile' && s.selected;
 
   return html`<div class=${`ws ${s.sidebarCollapsed ? 'side-collapsed' : ''} ${s.mapFull ? 'is-full' : ''} ${panelOpen ? 'panel-open' : ''} ${mobileSheet ? 'sheet-open' : ''}`} style=${`--panel-w:${panelW}px`}>
     <aside class="ws-side" aria-label="Workspace navigation">
@@ -157,7 +159,18 @@ export function Workspace() {
         </div>
       </div>
 
+      <nav class="topic-pills" aria-label="Topics">${NAV.filter(n => TOPICS.some(t => t.id === n.id)).map(n => html`<a href=${n.href}
+        class=${s.topic === n.id ? 'is-on' : s.storyTopics.includes(n.id) ? 'is-also' : ''} aria-current=${s.topic === n.id ? 'page' : undefined}><${Icon} name=${n.icon} size=${15} />${n.label}</a>`)}</nav>
+
+      ${CONFIG.research === 'live' && !phone && html`<div class="ws-right-stack">
+        <${PackageNumbers} />
+        <${QueuePanel} />
+        <div class="rs-spacer"></div>
+        <${SubQWindow} />
+      </div>`}
+
       <div class="ws-left-stack">
+      ${s.selected && html`<${CountyCard} fips=${s.selected} key=${s.selected} />`}
       ${CONFIG.research === 'live' && html`<${PublicStage} />`}
       ${s.highlightLabel && html`<div class=${`hl-banner float-panel ${s.highlightQuestion ? 'has-q' : ''}`}><span class="dot-warm"></span>
         <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
@@ -172,32 +185,38 @@ export function Workspace() {
         onMetric=${m => { app.set({ metric: m, bivar: null }); animateReveal(); }} onClose=${() => setLayerOpen(false)}
         onToggle=${(id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain' && v) api?.setPitch(60); }} />`}
 
-      <div class="ws-right-tools">
+      ${!phone && html`<div class="ws-right-tools">
         <${NavControls} api=${api} bearing=${cam.bearing} pitch=${cam.pitch} full=${s.mapFull} onFull=${toggleFull} />
-      </div>
-      <div class="ws-bottom">
+      </div>`}
+      <div class=${phone ? 'ws-dock' : 'ws-bottom'}>
+        ${phone && CONFIG.research === 'live' && html`<${PackageNumbers} />`}
         ${s.bivar ? html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`
           : html`<${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Terrain relief shown · illustrative' : undefined} />`}
         <${TimeSlider} year=${s.year} metric=${s.metric} onChange=${y => app.set({ year: y })} />
+        ${phone && CONFIG.research === 'live' && html`<${SubQWindow} />`}
       </div>
       ${!panelOpen && !s.mapFull && html`<button class="panel-reopen btn btn-primary" onClick=${() => { app.set({ panelOpen: true }); setTimeout(() => api?.resize(), 50); }}><${Icon} name="spark" size=${18} /><span>Ask verybiggis</span></button>`}
-      <button class="sheet-toggle btn btn-primary" onClick=${() => setSheet(!mobileSheet)} aria-expanded=${String(mobileSheet)}><${Icon} name=${mobileSheet ? 'chevD' : 'spark'} size=${18} /><span>${mobileSheet ? 'Show map' : showProfile ? 'Community profile' : 'Ask verybiggis'}</span></button>
+      <button class="sheet-toggle btn btn-primary" onClick=${() => setSheet(!mobileSheet)} aria-expanded=${String(mobileSheet)}><${Icon} name=${mobileSheet ? 'chevD' : 'spark'} size=${18} /><span>${mobileSheet ? 'Show map' : 'Ask verybiggis'}</span></button>
     </main>
 
     <aside class="ws-panel" aria-label="Ask verybiggis research panel">
       <div class="panel-resize" role="separator" aria-orientation="vertical" aria-label="Resize research panel" tabindex="0" onPointerDown=${startResize} onKeyDown=${keyResize}></div>
       <header class="panel-head">
-        <div class="panel-tabs" role="tablist">
-          <button role="tab" aria-selected=${String(!showProfile)} class=${!showProfile ? 'is-on' : ''} onClick=${() => app.set({ panelTab: 'ask' })}><${Icon} name="spark" size=${17} />Ask verybiggis</button>
-          <button role="tab" aria-selected=${String(!!showProfile)} class=${showProfile ? 'is-on' : ''} disabled=${!s.selected} onClick=${() => app.set({ panelTab: 'profile' })}><${Icon} name="pin" size=${17} />${selectedC ? selectedC.name : 'Community'}</button>
-        </div>
+        <h2 class="panel-title"><${Icon} name="spark" size=${17} />Ask verybiggis <small>your chat is private</small></h2>
         <${IconButton} icon="chevR" label="Collapse research panel" class="panel-collapse" onClick=${() => { app.set({ panelOpen: false }); setTimeout(() => api?.resize(), 50); }} />
       </header>
       <div class="panel-body">
-        ${showProfile ? html`<div class="profile-scroll thin-scroll"><${CommunityProfile} fips=${s.selected} /></div>` : html`<${AskPanel} />`}
+        <${AskPanel} />
       </div>
     </aside>
   </div>`;
+}
+
+// True while a CSS media query matches (phones and small tablets get a docked layout).
+function useMedia(q) {
+  const [m, setM] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => { const mq = window.matchMedia(q); const on = () => setM(mq.matches); mq.addEventListener('change', on); return () => mq.removeEventListener('change', on); }, [q]);
+  return m;
 }
 
 // Layer chips: the topic's indicators as buttons; switching animates the map in. "Compare two" opens an X × Y picker.

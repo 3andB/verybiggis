@@ -185,7 +185,7 @@ export function selectCommunity(fips, { fly = true } = {}) {
     openModal('compare', { a: s.selected, b: fips });
     return;
   }
-  app.set({ selected: fips, panelOpen: true, panelTab: 'profile', level: s.level === 'national' ? 'county' : s.level });
+  app.set({ selected: fips, level: s.level === 'national' ? 'county' : s.level });
   if (fly) fitFips([fips], { maxZoom: 7.4, pitch: 48 });
 }
 

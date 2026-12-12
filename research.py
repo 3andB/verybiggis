@@ -14,7 +14,7 @@ from sqlalchemy import text
 from extensions import csrf, db
 from health_context import FORMULAS as HEALTH_FORMULAS, latest_snapshot
 from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, utcnow
-from research_context import DATASETS, get_package
+from research_context import COUNTY_COLS, DATASETS, get_package
 from openai_client import chat_json as openai_chat_json
 from subq_client import SubQError, chat_json
 
@@ -831,7 +831,9 @@ def public_status():
                     "latency_s": round((r.latency_ms or 0) / 1000), "flagged": len((r.result or {}).get("flagged") or [])}
                    for r in latest],
         "package": ({**_ctx_info(pkg), "samples": [{"key": s["key"], "label": s["label"], "rows": s["rows"],
-                                                     **s.get("sample", {})} for s in pkg["sections"]]} if pkg else None),
+                                                     **s.get("sample", {})} for s in pkg["sections"]],
+                     "datasets": [{"name": d["name"], "owner": d["owner"], "vintage": d["vintage"]} for d in DATASETS.values()],
+                     "columns": len(COUNTY_COLS)} if pkg else None),
         "facts": _facts(snap.id) if snap else [],
         "server_time": now.isoformat(),
     }
