@@ -3,16 +3,17 @@
 {% block content %}
 <h1>Uploads</h1>
 <section class="card">
-  <form method="post" enctype="multipart/form-data" class="upload-form">
+  <form method="post" enctype="multipart/form-data" class="upload-form stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="drop">
       <input type="file" name="files" multiple required>
       <span>Choose files (up to 50 MB per upload)</span>
     </label>
-    <label>Note for Claude <small class="muted">(optional: what it is or what to do with it)</small>
-      <textarea name="note" rows="2" placeholder="e.g. homepage CSS, install into static/css"></textarea></label>
+    <div class="field"><label for="note">Note for Claude</label>
+      <textarea id="note" name="note" rows="2" placeholder="e.g. homepage CSS, install into static/css"></textarea>
+      <span class="field-msg">Optional: what it is or what to do with it.</span></div>
     <label class="check"><input type="checkbox" name="extract_zip" checked> Unzip .zip files into a folder</label>
-    <button class="btn">Upload</button>
+    <button class="btn btn-primary">Upload</button>
   </form>
   <p class="muted small">Files are stored privately at <code>{{ upload_dir }}</code> (not publicly accessible).</p>
 </section>

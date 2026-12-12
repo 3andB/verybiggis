@@ -1,0 +1,95 @@
+// MapLibre GL base map + deck.gl overlay.
+// The base style is built from local GeoJSON so the demo needs no tile credentials.
+// To use a hosted basemap later, pass `styleUrl` (e.g. from Flask config) instead.
+/* global maplibregl, deck */
+import { html, useEffect, useRef } from '../../lib/preact.js';
+
+export const MAX_BEARING = 30;
+
+export const US_BOUNDS = [[-124.8, 24.4], [-66.9, 49.4]];
+
+export const VIEWS = {
+  national: { center: [-97.5, 38.6], zoom: 3.55, pitch: 42, bearing: -8 },
+  hero: { center: [-96.5, 37.4], zoom: 3.6, pitch: 52, bearing: -12 },
+  flat: { center: [-97.5, 38.6], zoom: 3.5, pitch: 0, bearing: 0 },
+};
+
+export function baseStyle(geo) {
+  return {
+    version: 8,
+    sources: {
+      nation: { type: 'geojson', data: geo.nation },
+      states: { type: 'geojson', data: geo.stateMesh },
+      counties: { type: 'geojson', data: geo.countiesFC },
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#050b16' } },
+      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': 14, 'line-blur': 14, 'line-opacity': 0.16 } },
+      { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#0b182b' } },
+      { id: 'county-lines', type: 'line', source: 'counties', minzoom: 4.6, paint: { 'line-color': 'rgba(245,240,230,0.10)', 'line-width': 0.5 } },
+      { id: 'state-lines', type: 'line', source: 'states', paint: { 'line-color': 'rgba(245,240,230,0.28)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.6] } },
+      { id: 'coast', type: 'line', source: 'nation', paint: { 'line-color': 'rgba(142,234,227,0.45)', 'line-width': 0.8 } },
+    ],
+  };
+}
+
+export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onClick, getTooltip, boundaries = true, interactive = true, class: cls = '', label = 'Interactive map of the United States', onViewChange, fitUS, padFn }) {
+  const el = useRef();
+  const st = useRef({});
+  // keep latest callbacks without re-creating the map
+  st.current.onClick = onClick; st.current.padFn = padFn; st.current.getTooltip = getTooltip; st.current.onViewChange = onViewChange;
+
+  useEffect(() => {
+    if (!geo || !el.current) return;
+    let map;
+    try {
+      map = new maplibregl.Map({
+        container: el.current, style: baseStyle(geo), center: view.center, zoom: view.zoom, pitch: view.pitch, bearing: view.bearing,
+        attributionControl: false, maxPitch: 72, minZoom: 1.8, maxZoom: 12, renderWorldCopies: false, interactive,
+        dragRotate: interactive, pitchWithRotate: interactive, cooperativeGestures: false, fadeDuration: 0,
+      });
+    } catch (err) {
+      el.current.innerHTML = '<p class="map-error">This browser could not start WebGL, which the map needs. Try a recent version of Chrome, Edge, Firefox or Safari.</p>';
+      return;
+    }
+    const overlay = new deck.MapboxOverlay({
+      interleaved: false, layers, pickingRadius: 4, useDevicePixels: Math.min(window.devicePixelRatio || 1, 2),
+      onClick: info => st.current.onClick?.(info),
+      getTooltip: info => st.current.getTooltip?.(info) || null,
+    });
+    map.addControl(overlay);
+    st.current.map = map; st.current.overlay = overlay;
+    // Keep America right side up: limit rotation to ±MAX_BEARING degrees.
+    map.on('rotate', () => { const b = map.getBearing(); if (Math.abs(b) > MAX_BEARING) map.setBearing(Math.sign(b) * MAX_BEARING); });
+    map.on('move', () => st.current.onViewChange?.(map));
+    const api = {
+      map, overlay,
+      setLayers: l => overlay.setProps({ layers: l }),
+      flyTo: (opts) => map.flyTo({ essential: true, duration: 1800, curve: 1.5, ...opts }),
+      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: { top: 90, bottom: 110, left: 60, right: 60 }, maxZoom: 9, duration: 1700, pitch: 45, essential: true, ...opts }),
+      zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
+      resetNorth: () => map.easeTo({ bearing: 0, pitch: 0, duration: 700 }),
+      setPitch: p => map.easeTo({ pitch: p, duration: 800 }),
+      home: (duration = 1600) => map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true }),
+      resize: () => map.resize(),
+    };
+    map.on('load', () => { st.current.loaded = true; if (fitUS) api.home(0); applyBoundaries(map, st.current.boundaries ?? true); onReady?.(api); });
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(el.current);
+    return () => { ro.disconnect(); map.remove(); st.current = {}; };
+  }, [geo]);
+
+  useEffect(() => { st.current.overlay?.setProps({ layers }); }, [layers]);
+  useEffect(() => { st.current.boundaries = boundaries; if (st.current.loaded) applyBoundaries(st.current.map, boundaries); }, [boundaries]);
+
+  return html`<div class=${`mapview ${cls}`} ref=${el} role="application" aria-label=${label}></div>`;
+}
+
+function homePadding(map) {
+  const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+  return w < 700 ? { top: 200, bottom: 150, left: 16, right: 16 } : { top: Math.min(140, h * 0.16), bottom: Math.min(150, h * 0.18), left: 40, right: 70 };
+}
+
+function applyBoundaries(map, on) {
+  for (const id of ['state-lines', 'county-lines']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+}

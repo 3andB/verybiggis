@@ -1,0 +1,40 @@
+{#- Base layout for server-rendered pages (about, privacy, errors…).
+    Extend it and fill `content`; add page CSS in `head`. -#}
+{% from "_brand.html" import logo, powered_by %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#08111f">
+<title>{% block title %}verybiggis{% endblock %}</title>
+{% include "_design_css.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body class="page-shell {% block body_class %}{% endblock %}">
+<header class="topnav">
+  <div class="topnav-inner">
+    <a class="topnav-brand" href="/#home" aria-label="verybiggis home">{{ logo() }}</a>
+    <nav class="topnav-links" aria-label="Primary">
+      <a href="/#explore">Explore</a>
+      <a href="/#care">Where America Needs Care</a>
+      <a href="/#how">How it works</a>
+    </nav>
+    <div class="topnav-actions">
+      <a class="btn btn-primary btn-sm" href="/#explore">Explore America</a>
+    </div>
+  </div>
+</header>
+<main class="page-main">
+  {% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-base">
+    {{ powered_by('footer') }}
+    <p>© 2026 verybiggis.com</p>
+  </div>
+</footer>
+</body>
+</html>

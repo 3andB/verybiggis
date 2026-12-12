@@ -1,0 +1,82 @@
+// Structured research response: summary, findings, stats, chart, needs, evidence, actions.
+import { html, useState } from '../../lib/preact.js';
+import { Icon } from '../ui/Icon.js';
+import { BarRows } from '../charts/charts.js';
+import { openModal } from '../../state/store.js';
+import { showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
+
+export function ResponseView({ r, onAsk }) {
+  const [activeFinding, setActive] = useState(null);
+  const compare = () => {
+    const a = r.findings[0]?.fips[0], b = r.findings[1]?.fips[0] || r.findings[0]?.fips[1];
+    if (a && b) compareCommunities(a, b);
+  };
+  const model = mapApi.model;
+  return html`<article class="response rise">
+    <header class="resp-head">
+      <h3>${r.title}</h3>
+      <p class="resp-meta">${r.simulated ? 'Simulated analysis' : 'SubQ analysis'} · illustrative data · ${r.year > 2024 ? `${r.year} projection` : 'current conditions'}</p>
+    </header>
+
+    <section class="resp-block">
+      <h4>Executive summary</h4>
+      <p class="resp-summary">${r.summary}</p>
+    </section>
+
+    <div class="resp-stats">
+      ${r.stats.map(s => html`<div class="stat"><strong>${s.value}</strong><span>${s.label}</span><small>${s.note}</small></div>`)}
+    </div>
+
+    <section class="resp-block">
+      <h4>Geographic findings</h4>
+      <ul class="findings">
+        ${r.findings.map(f => html`<li class=${activeFinding === f.id ? 'is-active' : ''}>
+          <button class="finding-head" onClick=${() => { setActive(f.id); showFindings(r, f); }} aria-label=${`Show ${f.region} on the map`}>
+            <span class="finding-pin"><${Icon} name="pin" size=${16} /></span>
+            <span class="finding-title">${f.region}</span>
+            <span class="finding-go">Show on map <${Icon} name="arrowR" size=${14} /></span>
+          </button>
+          <p>${f.text}</p>
+          <div class="finding-links">
+            ${f.fips.slice(0, 3).map(fp => { const c = model.byFips.get(fp); return c && html`<button class="mini-link" onClick=${() => selectCommunity(fp)}>${c.name}, ${c.st}</button>`; })}
+          </div>
+        </li>`)}
+      </ul>
+    </section>
+
+    <section class="resp-block">
+      <h4>Key comparison</h4>
+      <${BarRows} rows=${r.chart.rows} label=${`${r.chart.title} · ${r.chart.unit}`} />
+    </section>
+
+    <section class="resp-block">
+      <h4>Identified unmet needs</h4>
+      <ul class="needs">${r.needs.map(n => html`<li>${n}</li>`)}</ul>
+    </section>
+
+    ${r.scenario && html`<section class="resp-scenario">
+      <div><h4>Explore an interactive scenario</h4><p>Model a hypothetical $1 billion healthcare investment and see how changing priorities moves the map.</p></div>
+      <a class="btn btn-warm btn-sm" href="#care"><span>Open scenario</span><${Icon} name="arrowR" size=${16} /></a>
+    </section>`}
+
+    <section class="resp-block">
+      <h4>Evidence and sources</h4>
+      <ul class="evidence">${r.evidence.slice(0, 4).map(e => html`<li><span>${e.name}</span><small>${e.owner} · ${e.vintage}</small></li>`)}</ul>
+      <button class="text-link small" onClick=${() => openModal('evidence', r)}>All evidence, coverage and limitations <${Icon} name="arrowR" size=${14} /></button>
+    </section>
+
+    <section class="resp-block">
+      <h4>Worth investigating next</h4>
+      <div class="further">${r.further.map(q => html`<button class="chip" onClick=${() => onAsk(q)}>${q}</button>`)}</div>
+    </section>
+
+    <div class="resp-actions" role="group" aria-label="Research actions">
+      <button class="act" onClick=${() => showFindings(r)}><${Icon} name="pin" size=${17} />Show findings on map</button>
+      <button class="act" onClick=${compare}><${Icon} name="columns" size=${17} />Compare communities</button>
+      <button class="act" onClick=${() => openModal('evidence', r)}><${Icon} name="database" size=${17} />Explore evidence</button>
+      <button class="act" onClick=${() => saveResearch(r)}><${Icon} name="bookmark" size=${17} />Save research</button>
+      <button class="act" onClick=${() => openModal('export', r)}><${Icon} name="file" size=${17} />Export report</button>
+      <button class="act" onClick=${() => openModal('share', r)}><${Icon} name="share" size=${17} />Share findings</button>
+    </div>
+  </article>`;
+}

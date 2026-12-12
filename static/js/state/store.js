@@ -1,0 +1,62 @@
+// Minimal global application state with subscription + Preact hook.
+import { useEffect, useState } from '../lib/preact.js';
+import { store as persist } from '../lib/util.js';
+
+function createStore(initial) {
+  let state = initial;
+  const subs = new Set();
+  return {
+    get: () => state,
+    set(patch) {
+      const next = typeof patch === 'function' ? patch(state) : patch;
+      state = { ...state, ...next };
+      subs.forEach(fn => fn(state));
+    },
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+  };
+}
+
+export const app = createStore({
+  ready: false,
+  route: 'home',
+  routeArg: null,
+  // workspace
+  topic: 'explore',
+  metric: 'density',
+  year: 2024,
+  layers: { choropleth: true, extrude: true, heatmap: false, facilities: false, boundaries: true, drivetime: false, terrain: false, neighborhood: false },
+  level: 'national',
+  selected: null,          // fips of selected community
+  compareWith: null,       // fips of comparison community
+  comparePick: false,      // waiting for user to pick a 2nd community
+  highlights: [],          // fips highlighted by research findings
+  highlightLabel: null,
+  panelOpen: true,
+  panelTab: 'ask',         // 'ask' | 'profile'
+  sidebarCollapsed: false,
+  mapFull: false,
+  conversation: [],        // [{id, question, status, stage, response}]
+  pendingQuestion: null,   // question queued from homepage
+  // saved research + user
+  saved: persist.get('saved', null),
+  user: persist.get('user', { name: 'Guest explorer', email: '', role: 'Curious citizen', guest: true }),
+  prefs: persist.get('prefs', { reducedMotion: false, defaultTopic: 'explore', units: 'imperial' }),
+  toast: null,
+  modal: null,             // {kind, data}
+});
+
+export function useApp(selector = s => s) {
+  const [val, setVal] = useState(() => selector(app.get()));
+  useEffect(() => app.subscribe(s => setVal(selector(s))), []);
+  return val;
+}
+
+let toastTimer;
+export function toast(message, tone = 'info') {
+  clearTimeout(toastTimer);
+  app.set({ toast: { message, tone, id: Date.now() } });
+  toastTimer = setTimeout(() => app.set({ toast: null }), 3600);
+}
+
+export function openModal(kind, data) { app.set({ modal: { kind, data } }); }
+export function closeModal() { app.set({ modal: null }); }

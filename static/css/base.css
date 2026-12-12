@@ -1,0 +1,35 @@
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 var(--fs-body)/1.6 var(--font-ui);overflow-x:clip;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2,h3,h4{font-family:var(--font-display);font-weight:500;line-height:1.06;margin:0;letter-spacing:-.01em;font-variation-settings:"opsz" 96}
+p{margin:0}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+input,select,textarea{font-size:16px}
+:focus-visible{outline:none;box-shadow:var(--ring);border-radius:6px}
+img,svg,canvas{display:block;max-width:100%}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+.wrap{max-width:var(--maxw);margin-inline:auto;padding-inline:var(--gutter)}
+.scroll{overflow-x:auto}
+::selection{background:rgba(95,220,211,.35)}
+
+/* Boot screen (shown before modules load) */
+.boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:radial-gradient(1200px 700px at 50% 60%,#0f2340,#050b16 70%);text-align:center;padding:24px}
+.boot-mark{width:56px;height:56px;border-radius:50%;border:1.5px solid rgba(95,220,211,.6);display:grid;place-items:center;margin-bottom:8px;animation:bootpulse 2.4s var(--ease) infinite}
+.boot-mark span{width:14px;height:14px;border-radius:50%;background:var(--teal-400);box-shadow:0 0 24px var(--teal-400)}
+.boot-name{font:500 34px/1 var(--font-display)}
+.boot-line{color:var(--ink-soft);font-size:17px}
+.boot-status{color:var(--ink-mute);font-size:14px;margin-top:18px;font-variant-numeric:tabular-nums}
+@keyframes bootpulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.08);opacity:.7}}
+
+/* Scrollbars in dark panels */
+.thin-scroll{scrollbar-width:thin;scrollbar-color:rgba(245,240,230,.2) transparent}
+.thin-scroll::-webkit-scrollbar{width:8px;height:8px}
+.thin-scroll::-webkit-scrollbar-thumb{background:rgba(245,240,230,.16);border-radius:8px}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+.rise{animation:fadeUp var(--t-slow) var(--ease) both}

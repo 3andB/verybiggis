@@ -1,0 +1,9 @@
+/* Server-rendered page shell (templates/layout.html). Uses tokens only. */
+body.page-shell{min-height:100vh;display:flex;flex-direction:column}
+.page-main{flex:1}
+.page-message{padding-block:clamp(64px,12vh,140px);max-width:760px}
+.page-message h1{font-size:var(--fs-h1);margin-bottom:18px}
+.page-kicker{color:var(--accent);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:var(--fs-micro);margin-bottom:14px}
+.page-lead{color:var(--ink-soft);font-size:var(--fs-lead);margin-bottom:28px}
+.page-shell .site-footer{padding:0}
+.page-shell .site-footer .footer-base{margin-top:0;padding-block:22px;border-top:0}

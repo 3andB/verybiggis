@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verybiggis</title>
+<meta name="description" content="verybiggis — very big GIS. See what's missing. Imagine what's possible. Powered by GeoAmCan and SubQ.">
+<meta name="theme-color" content="#08111f">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre-gl-4.7.1.css') }}">
+{% include "_design_css.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+</head>
+<body>
+<div id="app">
+  <div class="boot" id="boot">
+    <div class="boot-mark" aria-hidden="true"><span></span></div>
+    <p class="boot-name">verybig<b>gis</b></p>
+    <p class="boot-line">See what’s missing. Imagine what’s possible.</p>
+    <p class="boot-pb">Powered by GeoAmCan × SubQ</p>
+    <p class="boot-status" id="boot-status">Loading the map of America…</p>
+  </div>
+</div>
+<script>window.VERYBIGGIS_CONFIG = {{ frontend_config|tojson }};</script>
+<!-- Mapping + geo libraries (vendored, no external requests) -->
+<script defer src="{{ url_for('static', filename='vendor/d3-array.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/d3-geo.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/topojson-client.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/maplibre-gl-4.7.1.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/deck.gl-9.0.38.min.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

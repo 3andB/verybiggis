@@ -1,0 +1,126 @@
+// deck.gl layer factories. Each returns a configured layer from app data.
+/* global deck */
+import { value, normalized, population, FACILITY_TYPES, driveTimeRings, neighborhoodPoints } from '../../data/model.js';
+import { METRICS, RAMPS } from '../../data/topics.js';
+import { ramp, clamp } from '../../lib/util.js';
+
+const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
+
+export function metricColor(model, metric, year) {
+  const r = RAMPS[METRICS[metric].ramp];
+  return c => { const t = normalized(model, c, metric, year); return [...ramp(r, t), 210]; };
+}
+
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, id = 'counties', elevationScale = 1 }) {
+  const color = metricColor(model, metric, year);
+  const hl = highlights?.length ? new Set(highlights) : null;
+  return new deck.GeoJsonLayer({
+    id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
+    autoHighlight: true, highlightColor: [245, 240, 230, 90],
+    getFillColor: f => {
+      const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
+      const col = color(c);
+      if (f.id === selected) return [242, 176, 69, 255];
+      if (f.id === compare) return [95, 220, 211, 255];
+      if (hl && !hl.has(f.id)) return [col[0] * 0.45, col[1] * 0.45, col[2] * 0.5, dimOthers ? 120 : 170];
+      return col;
+    },
+    getElevation: f => {
+      const c = model.byFips.get(f.id); if (!c) return 0;
+      const t = normalized(model, c, metric, year);
+      return (800 + t ** 1.5 * 95000) * (hl && !hl.has(f.id) ? 0.2 : 1);
+    },
+    elevationScale,
+    material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [80, 110, 120] },
+    transitions: T,
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers], getElevation: [metric, year, highlights] },
+  });
+}
+
+export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, id = 'outline' }) {
+  const set = new Set(fips.filter(Boolean));
+  const data = set.size ? geo.countiesFC.features.filter(f => set.has(f.id)) : [];
+  return new deck.GeoJsonLayer({
+    id, data, stroked: true, filled: false, lineWidthUnits: 'pixels', getLineWidth: width, getLineColor: [...color, 255],
+    parameters: { depthTest: false }, updateTriggers: { getLineColor: color },
+  });
+}
+
+export function terrainLayer({ geo, model }) {
+  const hyps = [[18, 52, 66], [48, 104, 96], [140, 150, 112], [205, 186, 150], [245, 240, 230]];
+  return new deck.GeoJsonLayer({
+    id: 'terrain', data: geo.countiesFC, extruded: true, filled: true, stroked: false, pickable: false,
+    getFillColor: f => { const c = model.byFips.get(f.id); return c ? [...ramp(hyps, clamp(c.elev / 3000, 0, 1)), 235] : [0, 0, 0, 0]; },
+    getElevation: f => (model.byFips.get(f.id)?.elev || 0) * 28,
+    material: { ambient: 0.4, diffuse: 0.75, shininess: 8 },
+    transitions: { getElevation: 900 },
+  });
+}
+
+export function heatLayer({ model, year, metric }) {
+  const data = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) }));
+  return new deck.HeatmapLayer({
+    id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 42, intensity: 1.2, threshold: 0.04,
+    colorRange: [[14, 40, 70], [22, 96, 120], [31, 156, 149], [95, 220, 211], [242, 176, 69], [252, 236, 200]],
+    aggregation: 'SUM', updateTriggers: { getWeight: [year, metric] },
+  });
+}
+
+export function facilityLayer({ model, types, bbox, radius = 1 }) {
+  let data = model.facilities.filter(f => types.includes(f.type));
+  if (bbox) data = data.filter(f => f.lon > bbox[0] && f.lon < bbox[2] && f.lat > bbox[1] && f.lat < bbox[3]);
+  return new deck.ScatterplotLayer({
+    id: 'facilities', data, pickable: true, radiusUnits: 'pixels', getRadius: d => (d.type === 'hospital' ? 3.6 : 2.4) * radius,
+    getPosition: d => [d.lon, d.lat], getFillColor: d => [...FACILITY_TYPES[d.type].color, 230], stroked: true,
+    getLineColor: [5, 11, 22, 200], lineWidthUnits: 'pixels', getLineWidth: 0.8, parameters: { depthTest: false },
+    updateTriggers: { getRadius: radius },
+  });
+}
+
+export function drivetimeLayer({ county }) {
+  if (!county) return null;
+  const rings = driveTimeRings(county);
+  return new deck.PolygonLayer({
+    id: 'drivetime', data: rings, getPolygon: d => d.polygon, stroked: true, filled: true, pickable: true,
+    getFillColor: d => (d.minutes === 15 ? [95, 220, 211, 90] : d.minutes === 30 ? [95, 220, 211, 55] : [95, 220, 211, 28]),
+    getLineColor: [142, 234, 227, 220], lineWidthUnits: 'pixels', getLineWidth: 1.4, parameters: { depthTest: false },
+  });
+}
+
+export function neighborhoodLayer({ county, metric, year }) {
+  if (!county) return null;
+  return new deck.HexagonLayer({
+    id: 'neighborhood', data: neighborhoodPoints(county, metric, year), getPosition: d => d.position, getElevationWeight: d => d.weight, getColorWeight: d => d.weight,
+    elevationAggregation: 'SUM', colorAggregation: 'MEAN', radius: Math.max(600, Math.sqrt(county.area) * 28), extruded: true, elevationScale: 18, coverage: 0.86, upperPercentile: 98,
+    colorRange: METRICS[metric].ramp === 'ember' ? [[70, 52, 70], [120, 76, 52], [170, 106, 48], [222, 150, 60], [242, 176, 69], [252, 236, 200]] : [[22, 74, 102], [24, 110, 120], [31, 156, 149], [62, 190, 180], [95, 220, 211], [210, 245, 238]],
+    material: { ambient: 0.6, diffuse: 0.6 }, pickable: false, updateTriggers: { getElevationWeight: [metric, year] },
+  });
+}
+
+export function labelLayer({ items, id = 'labels', size = 13, color = [245, 240, 230, 235] }) {
+  return new deck.TextLayer({
+    id, data: items, getPosition: d => d.position, getText: d => d.text, getSize: size, sizeUnits: 'pixels',
+    getColor: color, fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600, outlineWidth: 3, outlineColor: [5, 11, 22, 230],
+    fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, characterSet: 'auto', getTextAnchor: 'middle', getAlignmentBaseline: 'center',
+    getPixelOffset: d => d.offset || [0, 0], parameters: { depthTest: false }, billboard: true,
+  });
+}
+
+export function sitesLayer({ sites, categories, budgetKey, pulse = 0, fresh }) {
+  const colors = Object.fromEntries(categories.map(c => [c.id, c.color]));
+  return [
+    new deck.ColumnLayer({
+      id: 'sites', data: sites, diskResolution: 18, radius: 20000, extruded: true, pickable: true,
+      getPosition: d => [d.lon, d.lat], getFillColor: d => [...colors[d.cat], 245], getElevation: d => 40000 + d.score * 260000,
+      material: { ambient: 0.7, diffuse: 0.6, shininess: 40 }, transitions: { getElevation: { duration: 900, enter: () => [0] } },
+      updateTriggers: { getElevation: budgetKey },
+    }),
+    new deck.ScatterplotLayer({
+      id: 'site-rings', data: sites.filter(s => fresh?.has(s.key)), getPosition: d => [d.lon, d.lat], radiusUnits: 'pixels',
+      getRadius: 6 + pulse * 22, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2,
+      getLineColor: d => [...colors[d.cat], Math.round(255 * (1 - pulse))], parameters: { depthTest: false }, updateTriggers: { getRadius: pulse, getLineColor: pulse },
+    }),
+  ];
+}
+
+export function valueOf(model, fips, metric, year) { const c = model.byFips.get(fips); return c ? value(c, metric, year) : null; }

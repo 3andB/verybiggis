@@ -10,7 +10,7 @@
   <h2>Hand files to Claude</h2>
   <p>Upload files on the <a href="{{ url_for('admin.uploads') }}">Uploads</a> page. They are saved on the server at
      <code>{{ upload_dir }}</code>. To have Claude use one, give it the file name (or the upload's ID).</p>
-  <a class="btn" href="{{ url_for('admin.uploads') }}">Upload files</a>
+  <a class="btn btn-primary" href="{{ url_for('admin.uploads') }}">Upload files</a>
 </section>
 {% if recent %}
 <section class="card">

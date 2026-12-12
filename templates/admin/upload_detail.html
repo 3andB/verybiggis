@@ -13,7 +13,7 @@
     {% if item.note %}<dt>Note</dt><dd>{{ item.note }}</dd>{% endif %}
   </dl>
   {% if not item.is_extracted_zip and exists %}
-  <a class="btn" href="{{ url_for('admin.upload_download', upload_id=item.id) }}">Download</a>
+  <a class="btn btn-primary" href="{{ url_for('admin.upload_download', upload_id=item.id) }}">Download</a>
   {% endif %}
 </section>
 {% if files %}

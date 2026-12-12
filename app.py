@@ -3,7 +3,7 @@ from pathlib import Path
 
 import click
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from flask import Flask, jsonify, render_template, url_for
 from flask_wtf.csrf import CSRFError
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -80,45 +80,23 @@ def create_admin(email, password):
 
 @app.route("/")
 def home():
-    return """
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <title>VeryBigGIS</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-            body {
-                background: #081526;
-                color: white;
-                font-family: Arial, sans-serif;
-                display: grid;
-                place-items: center;
-                min-height: 100vh;
-                margin: 0;
-                text-align: center;
-            }
-            h1 {
-                font-size: clamp(42px, 8vw, 90px);
-                margin: 0;
-                letter-spacing: -2px;
-            }
-            span {
-                color: #39d6b4;
-            }
-            p {
-                font-size: 24px;
-                color: #abc0d5;
-            }
-        </style>
-    </head>
-    <body>
-        <main>
-            <h1>VeryBig<span>GIS</span></h1>
-            <p>Hi World.</p>
-        </main>
-    </body>
-    </html>
-    """
+    frontend_config = {
+        "mode": os.environ.get("FRONTEND_MODE", "demo"),  # "demo" | "live"
+        "apiBase": "/api",
+        "assetBase": "/static",
+        "dataUrl": url_for("static", filename="data/us-counties-10m.json"),
+    }
+    return render_template("index.html", frontend_config=frontend_config)
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_template("errors/404.html"), 404
+
+
+@app.errorhandler(500)
+def server_error(e):
+    return render_template("errors/500.html"), 500
 
 
 @app.route("/health")
