@@ -1083,3 +1083,21 @@ def facilities():
                                           "rows": rows}, separators=(",", ":"))
     return Response(_fac_cache[snap.id], mimetype="application/json",
                     headers={"ETag": etag, "Cache-Control": "public, max-age=300"})
+
+
+def queue_studies(studies, echo=print):
+    """Queue curated library studies straight into the public line (no router; one line slot each)."""
+    snap = latest_snapshot()
+    if not snap:
+        raise RuntimeError("No context snapshot yet")
+    out = []
+    for st in studies:
+        q = re.sub(r"\s+", " ", str(st.get("question") or "")).strip()
+        if not q:
+            continue
+        ip = "curator-" + hashlib.sha256(q.lower().encode()).hexdigest()[:40]
+        mode, ref = _enqueue(ip, q, snap.id, None, {"topic": st.get("topic")})
+        rid = ref if isinstance(ref, int) else ref.id
+        echo(f"{mode:8} #{rid}  [{st.get('topic')}] {q}")
+        out.append((mode, rid))
+    return out

@@ -103,6 +103,15 @@ def build_topic_cmd(name):
     build_topic(name, echo=click.echo)
 
 
+@app.cli.command("queue-studies")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False))
+def queue_studies_cmd(path):
+    """Queue a JSON list of {question, topic} library studies for SubQ, in order."""
+    import json
+    from research import queue_studies
+    queue_studies(json.load(open(path)), echo=click.echo)
+
+
 @app.cli.command("geoamcan-export-check")
 @click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
 @click.option("--datasets", default="acs")

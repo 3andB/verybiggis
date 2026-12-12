@@ -1,0 +1,12 @@
+[
+  {"topic": "healthcare", "question": "If struggling rural hospitals close, where would the most people be left more than an hour from emergency care?"},
+  {"topic": "healthcare", "question": "Where is America aging fastest with the fewest primary-care clinicians to care for older residents?"},
+  {"topic": "economy", "question": "Which rural counties are quietly booming, with fast job growth and rising incomes, and what do they have in common?"},
+  {"topic": "economy", "question": "Where is economic distress most persistent, with high unemployment and poverty despite national job growth?"},
+  {"topic": "housing", "question": "Where have home prices outrun local incomes the most over the past five years?"},
+  {"topic": "housing", "question": "Which fast-growing counties are building too few homes to keep up with their population growth?"},
+  {"topic": "energy", "question": "Which counties have the biggest backlogs of solar, wind and battery projects waiting to connect to the grid?"},
+  {"topic": "energy", "question": "Which communities depend most on coal and gas power plants, and how economically exposed are they to the energy transition?"},
+  {"topic": "environment", "question": "Where do unhealthy air days fall hardest on older and low-income residents?"},
+  {"topic": "environment", "question": "Where is contaminated land, such as Superfund sites and brownfields, concentrated in fast-growing places short on housing?"}
+]

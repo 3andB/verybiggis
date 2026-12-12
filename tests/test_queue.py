@@ -120,3 +120,16 @@ def test_subq_retries_429(monkeypatch):
     with pytest.raises(subq_client.SubQError, match="Could not reach"):
         subq_client.chat_json([], {}, on_progress=lambda k, v: events.append((k, v)))
     assert len(calls) == 3 and ("waiting", 0) in events
+
+
+def test_queue_studies_gives_each_study_its_own_slot(jobs, monkeypatch):
+    monkeypatch.setattr(research, "_cached", lambda key: None)
+
+    class Snap:
+        id = 5
+    monkeypatch.setattr(research, "latest_snapshot", lambda: Snap)
+    out = research.queue_studies([{"topic": "housing", "question": "Study one?"},
+                                  {"topic": "energy", "question": "Study two?"}], echo=lambda *_: None)
+    jobs.made += [rid for _, rid in out]
+    assert [m for m, _ in out] == ["queued", "queued"] and out[0][1] != out[1][1]
+    assert db.session.get(ResearchRequest, out[0][1]).question == "Study one?"
