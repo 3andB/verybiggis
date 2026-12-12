@@ -20,7 +20,7 @@ const SEEN_STORY = 'vbg.seenStory';
 export async function loadPublicResult(id, { quiet, play } = {}) {
   try {
     const r = await fetchPublicResult(id);
-    if (play) playStory(r); else showFindings(r);
+    if (play) playStory(r, { show: true }); else showFindings(r);
     if (!quiet) toast(play ? 'Replaying this analysis on the map' : 'Showing this public analysis on the map');
     return r;
   } catch { toast('That analysis is no longer available', 'warn'); return null; }
@@ -45,7 +45,7 @@ function usePublicStatus() {
             if (top && a.route === 'explore' && !a.highlights.length && !a.selected && !a.story) {
               const first = !localStorage.getItem(SEEN_STORY);
               localStorage.setItem(SEEN_STORY, '1');
-              fetchPublicResult(top).then(r => playStory(r, { auto: first })).catch(() => {});
+              fetchPublicResult(top).then(r => { if (!app.get().story && !app.get().highlights.length) playStory(r, { auto: first, show: true }); }).catch(() => {});
             }
           } else if (top && top !== seen.current) {
             const own = JSON.parse(localStorage.getItem(OWN_JOB_KEY) || 'null');
@@ -123,6 +123,7 @@ export function TitleBar({ topicName }) {
         <span class="hl-name">${ma ? (ma.title || ma.question) : 'Press ▶ to replay what SubQ found, or ask your own question'}</span>
         ${story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
       </div>
+      ${story?.playing && html`<${Countdown} story=${story} slim />`}
       <div class="tb-nav" role="group" aria-label="Step through SubQ analyses">
         <button class="icon-btn" aria-label="Older analysis" title="Older analysis" onClick=${olderAnalysis}><${Icon} name="chevL" size=${18} /></button>
         <button class="icon-btn" aria-label=${story?.playing ? 'Pause the replay' : 'Play the replay'} onClick=${playPause}><${Icon} name=${story?.playing ? 'pause' : 'play'} size=${16} /></button>
@@ -137,6 +138,24 @@ export function TitleBar({ topicName }) {
   </div>`;
 }
 
+
+// The bar and label counting down to the next scene (or, at the end of a show, the next analysis).
+const KIND_NAMES = { intro: 'The question', relationship: 'Two indicators together', finding: 'Finding', standout: 'Stand-out fact', timeline: 'Over time', end: 'Your turn' };
+export function nextLabel(story) {
+  const nx = story.scenes[story.i + 1];
+  if (!nx) return story.show ? 'Next analysis' : 'End of replay';
+  const same = story.scenes.filter(x => x.kind === nx.kind);
+  return `Next: ${KIND_NAMES[nx.kind] || nx.kind}${same.length > 1 ? ` ${same.indexOf(nx) + 1} of ${same.length}` : ''}`;
+}
+export function Countdown({ story, slim }) {
+  const sc = story.scenes[story.i];
+  const left = Math.max(0, Math.ceil(((story.at || Date.now()) + sc.duration - Date.now()) / 1000));
+  const delay = story.at ? Math.min(0, story.at - Date.now()) : 0; // re-mounts pick up where the bar was
+  return html`<div class=${`countdown ${slim ? 'is-slim' : ''}`} aria-hidden=${slim ? 'true' : undefined}>
+    ${!slim && html`<span class="cd-label">${nextLabel(story)} · <b>${left}s</b></span>`}
+    <i class="cd-track"><i class="cd-bar" key=${`${story.resp.id}-${story.i}`} style=${`animation-duration:${sc.duration}ms;animation-delay:${delay}ms`}></i></i>
+  </div>`;
+}
 
 const PHASE_NAMES = { queue: 'Waiting for its slot', sending: 'Sending the package', reading: 'Reading every county', reasoning: 'Reasoning',
   writing: 'Writing the answer', validating: 'Checking findings', waiting: 'Waiting for capacity' };
@@ -173,7 +192,7 @@ export function PublicStage() {
           aria-label=${`Scene ${i + 1}: ${s.label}`} aria-current=${i === story.i ? 'step' : undefined} onClick=${() => gotoScene(i)}></button></li>`)}</ol>
         <button class="text-link small" onClick=${() => openModal('subq', { tab: 'past', id: story.resp.job_id })}>Full report</button>
       </footer>
-      ${story.playing && html`<i class="strip-progress" key=${`${story.i}`} style=${`animation-duration:${sc.duration}ms`}></i>`}
+      ${story.playing && html`<${Countdown} story=${story} />`}
     </section>`;
   }
 

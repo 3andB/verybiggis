@@ -61,13 +61,31 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
       getTooltip: info => st.current.getTooltip?.(info) || null,
     });
     map.addControl(overlay);
-    st.current.map = map; st.current.overlay = overlay;
+    st.current.map = map; st.current.overlay = overlay; st.current.base = layers;
+    const draw = (now = performance.now()) => {
+      const pulse = st.current.pulse;
+      overlay.setProps({ layers: pulse ? [...(st.current.base || []), ...pulse(now)] : (st.current.base || []) });
+    };
+    st.current.draw = draw;
     // Keep America right side up: limit rotation to ±MAX_BEARING degrees.
     map.on('rotate', () => { const b = map.getBearing(); if (Math.abs(b) > MAX_BEARING) map.setBearing(Math.sign(b) * MAX_BEARING); });
     map.on('move', () => st.current.onViewChange?.(map));
     const api = {
       map, overlay,
-      setLayers: l => overlay.setProps({ layers: l }),
+      setLayers: l => { st.current.base = l; draw(); },
+      // A pulse is a function of time returning extra layers; animated here (~30 fps) without re-rendering the page.
+      setPulse: fn => {
+        st.current.pulse = fn || null;
+        cancelAnimationFrame(st.current.raf);
+        if (!fn) { draw(); return; }
+        let last = 0;
+        const loop = now => {
+          if (!st.current.pulse) return;
+          if (now - last > 33) { last = now; draw(now); }
+          st.current.raf = requestAnimationFrame(loop);
+        };
+        st.current.raf = requestAnimationFrame(loop);
+      },
       flyTo: (opts) => map.flyTo({ essential: true, duration: 1800, curve: 1.5, ...opts }),
       fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: { top: 90, bottom: 110, left: 60, right: 60 }, maxZoom: 9, duration: 1700, pitch: 45, essential: true, ...opts }),
       zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
@@ -86,10 +104,10 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
     map.on('zoomend', () => { if (st.current.terrain) applyTerrain(map, true); });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(el.current);
-    return () => { ro.disconnect(); map.remove(); st.current = {}; };
+    return () => { cancelAnimationFrame(st.current.raf); ro.disconnect(); map.remove(); st.current = {}; };
   }, [geo]);
 
-  useEffect(() => { st.current.overlay?.setProps({ layers }); }, [layers]);
+  useEffect(() => { st.current.base = layers; st.current.draw?.(); }, [layers]);
   useEffect(() => { st.current.boundaries = boundaries; if (st.current.loaded) applyBoundaries(st.current.map, boundaries); }, [boundaries]);
   useEffect(() => { st.current.terrain = terrain; if (st.current.loaded) applyTerrain(st.current.map, terrain); }, [terrain]);
 

@@ -124,7 +124,7 @@ export function AskPanel() {
     ${CONFIG.research === 'live' && html`<p class="ask-public-note">Your chat is private. Questions that need a full SubQ analysis join the public line, and their question and answer are shown to everyone.</p>`}
     <form class="ask-input" onSubmit=${submit}>
       <label class="sr-only" for="ask-q">Ask verybiggis a question</label>
-      <textarea id="ask-q" rows="1" placeholder="Ask about communities, needs or places…" value=${q}
+      <textarea id="ask-q" rows="1" onFocus=${pauseStory} placeholder="Ask about communities, needs or places…" value=${q}
         onInput=${e => { setQ(e.currentTarget.value); e.currentTarget.style.height = 'auto'; e.currentTarget.style.height = Math.min(140, e.currentTarget.scrollHeight) + 'px'; }}
         onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) submit(e); }}></textarea>
       <button type="submit" class="ask-send" aria-label="Send question" disabled=${running || !q.trim()}><${Icon} name="send" size=${19} /></button>

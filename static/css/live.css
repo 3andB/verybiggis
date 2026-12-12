@@ -517,3 +517,15 @@
 .fc-nav small{color:var(--ink-mute);font-variant-numeric:tabular-nums}
 .fc-nav .text-link{margin-left:auto}
 @media (max-height:860px){.facts-card .fc-fact span{display:none}}
+
+/* ---- Show countdown: time to the next scene / next analysis */
+.countdown{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.cd-label{font-size:12px;color:var(--muted);letter-spacing:.01em}
+.cd-label b{color:var(--teal-300,#7fe7dc);font-variant-numeric:tabular-nums}
+.cd-track{display:block;position:relative;height:5px;border-radius:99px;background:rgba(127,231,220,.14);overflow:hidden}
+.cd-bar{display:block;position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg,var(--teal-400),#a8f3ea);
+  box-shadow:0 0 10px rgba(127,231,220,.65);transform-origin:left;animation:stripProg linear forwards}
+.countdown.is-slim{position:absolute;left:14px;right:14px;bottom:3px;margin:0}
+.countdown.is-slim .cd-track{height:3px;background:rgba(127,231,220,.10)}
+.tb-current{position:relative}
+@media (prefers-reduced-motion:reduce){.cd-bar{animation:none;transform:scaleX(1);opacity:.5}}

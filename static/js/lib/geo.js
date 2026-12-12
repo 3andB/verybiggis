@@ -25,11 +25,25 @@ export function buildGeography(topo) {
   const R2 = 6371 * 6371;
   countiesFC.features = countiesFC.features.filter(f => +f.id.slice(0, 2) <= 56);
   statesFC.features = statesFC.features.filter(f => +f.id <= 56);
+  // Counties that straddle the antimeridian (Aleutians West, AK) would draw as a band across the whole map:
+  // move their eastern-hemisphere points west by 360° so the shape stays in one piece.
+  // Applied to the state and nation outlines too (the base map draws those). Only the western Aleutians have
+  // eastern-hemisphere longitudes, so the whole feature is shifted, keeping every island on the same side.
+  const eachPoint = (g, fn) => { const walk = c => (typeof c[0] === 'number' ? fn(c) : c.forEach(walk)); walk(g.coordinates); };
+  const fixGeom = g => {
+    if (!g) return;
+    let lo = 180, hi = -180;
+    eachPoint(g, c => { lo = Math.min(lo, c[0]); hi = Math.max(hi, c[0]); });
+    if (lo < -170 && hi > 170) eachPoint(g, c => { if (c[0] > 0) c[0] -= 360; });
+  };
+  for (const f of [...countiesFC.features, ...statesFC.features, ...(nation.features || [nation])]) fixGeom(f.geometry);
   const counties = countiesFC.features.map(f => {
-    const [lon, lat] = d3.geoCentroid(f);
-    const b = d3.geoBounds(f);
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity, sx = 0, sy = 0, k = 0;
+    eachPoint(f.geometry, c => { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); sx += c[0]; sy += c[1]; k++; });
+    let [lon, lat] = d3.geoCentroid(f);
+    if (w < -180) { lon = sx / k; lat = sy / k; } // shifted shape: plain average of its points
     f.properties.fips = f.id;
-    return { fips: f.id, name: f.properties.name, lon, lat, area: d3.geoArea(f) * R2, bbox: [b[0][0], b[0][1], b[1][0], b[1][1]] };
+    return { fips: f.id, name: f.properties.name, lon, lat, area: d3.geoArea(f) * R2, bbox: [w, s, e, n] };
   });
   // State borders as line mesh (interior only) for crisp boundaries
   const stateMesh = topojson.mesh(topo, topo.objects.states, (a, b) => a !== b);

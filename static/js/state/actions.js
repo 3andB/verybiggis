@@ -14,6 +14,14 @@ export function fitFips(fips, opts) {
   if (b) mapApi.current?.fitBounds(b, opts);
 }
 
+// Centre on what is selected: a county, else the highlighted counties, else the whole country.
+export function recenterOnSelection() {
+  const s = app.get();
+  if (s.selected) fitFips([s.selected], { maxZoom: 7.4, pitch: 48 });
+  else if (s.highlights.length) fitFips(s.highlights, s.highlights.length === 1 ? { maxZoom: 7.5, pitch: 45 } : { maxZoom: 6.8, pitch: 45 });
+  else mapApi.current?.home(900);
+}
+
 // ---- Topic sync: the sidebar follows what is on the map (without a route change that would reset it).
 export function setTopicQuiet(topic) {
   if (app.get().route !== 'explore' || app.get().topic === topic) return;
@@ -122,37 +130,70 @@ function runScene(i) {
   if (!st) return;
   const sc = st.scenes[i];
   if (!sc) return;
-  app.set({ story: { ...st, i } });
+  app.set({ story: { ...st, i, at: Date.now() } });
   applyScene(st.resp, sc);
   if (st.playing && i < st.scenes.length - 1) sceneTimer = setTimeout(() => runScene(i + 1), sc.duration);
+  else if (st.playing && st.show) sceneTimer = setTimeout(nextShowAnalysis, sc.duration);
   else if (i === st.scenes.length - 1) app.set({ story: { ...app.get().story, playing: false } });
 }
 
-export function playStory(resp, { auto = false, start = 0 } = {}) {
+// ---- Show mode: newest analysis first, every scene in turn, then the next older one; wraps to the newest and
+// keeps going until the visitor takes over (touching the map, choosing a layer, a fact, the chat...).
+let showLoop = 0;
+async function nextShowAnalysis() {
+  const st = app.get().story;
+  if (!st?.show || !st.playing) return;
+  let at = app.get().analysisTour;
+  try {
+    if (!at || at.i >= at.list.length - 1) {          // first run or end of the list: (re)load, newest first
+      const d = await api('/public/results?limit=30');
+      const list = d.items || [];
+      if (!list.length) return;
+      const cur = st.resp?.id;
+      const i = at ? -1 : list.findIndex(r => r.id === cur);
+      if (at) showLoop += 1;
+      at = { list, i };
+    }
+  } catch { return; }
+  for (let tries = 0; tries < at.list.length; tries++) {
+    const k = (at.i + 1 + tries) % at.list.length;
+    if (!app.get().story?.show) return;                  // taken over while loading
+    try {
+      const r = await fetchPublicResult(at.list[k].id);
+      if (!app.get().story?.show || !app.get().story?.playing) return;
+      app.set({ analysisTour: { ...at, i: k } });
+      playStory(r, { show: true });
+      return;
+    } catch { /* skip analyses that will not load */ }
+  }
+}
+
+export function playStory(resp, { auto = false, start = 0, show = false } = {}) {
   if (!resp) return;
   pauseFactTour();
-  app.set({ story: { resp, scenes: buildStory(resp), i: start, playing: true, auto } });
+  app.set({ story: { resp, scenes: buildStory(resp, { show, brief: show && showLoop > 0 }), i: start, playing: true, auto, show } });
   runScene(start);
 }
+// Any pause is the visitor taking over: show mode ends until they press play again.
 export function pauseStory() {
   const st = app.get().story;
-  if (st?.playing) { clearTimers(); app.set({ story: { ...st, playing: false } }); }
+  if (st?.playing || st?.show) { clearTimers(); app.set({ story: { ...st, playing: false, show: false } }); }
 }
+// Play again = resume the show from here (the last scene moves on to the next analysis).
 export function resumeStory() {
   const st = app.get().story;
   if (!st) return;
-  const restart = st.i >= st.scenes.length - 1;
-  app.set({ story: { ...st, playing: true } });
-  runScene(restart ? 0 : st.i + 1);
+  app.set({ story: { ...st, playing: true, show: true } });
+  if (st.i >= st.scenes.length - 1) nextShowAnalysis(); else runScene(st.i + 1);
 }
 export function stepStory(d) {
   const st = app.get().story;
   if (!st) return;
   const i = Math.max(0, Math.min(st.scenes.length - 1, st.i + d));
-  app.set({ story: { ...st, playing: false } });
+  app.set({ story: { ...st, playing: false, show: false } });
   runScene(i);
 }
-export function gotoScene(i) { const st = app.get().story; if (st) { app.set({ story: { ...st, playing: false } }); runScene(i); } }
+export function gotoScene(i) { const st = app.get().story; if (st) { app.set({ story: { ...st, playing: false, show: false } }); runScene(i); } }
 export function stopStory() { clearTimers(); app.set({ story: null }); }
 
 export function showFindings(resp, finding) {

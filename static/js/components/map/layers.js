@@ -11,8 +11,8 @@ const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
 export function metricColor(model, metric, year) {
   const r = RAMPS[METRICS[metric].ramp];
   return c => {
-    if (value(c, metric, year) == null) return [58, 70, 88, 150]; // no data for this county
-    const t = normalized(model, c, metric, year); return [...ramp(r, t), 210];
+    if (value(c, metric, year) == null) return [44, 53, 68, 255]; // no data for this county (opaque: see-through 3D walls flicker)
+    const t = normalized(model, c, metric, year); return [...ramp(r, t), 255];
   };
 }
 
@@ -21,16 +21,17 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
     id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
-    autoHighlight: true, highlightColor: [245, 240, 230, 90],
+    autoHighlight: true, highlightColor: extrude ? [255, 236, 205, 255] : [245, 240, 230, 90],
     opacity: fade,
     getFillColor: f => {
       const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
       const col = color(c);
       if (f.id === selected) return [242, 176, 69, 255];
-      if (reveal < 1 && normalized(model, c, bivar ? bivar.x : metric, year) > reveal) return [24, 30, 42, 110]; // not yet revealed
+      // In 3D every colour is opaque: translucent columns show each other's side walls and shimmer as the camera moves.
+      if (reveal < 1 && normalized(model, c, bivar ? bivar.x : metric, year) > reveal) return extrude ? [20, 26, 37, 255] : [24, 30, 42, 110]; // not yet revealed
       if (f.id === compare) return [95, 220, 211, 255];
-      if (hl && !hl.has(f.id)) return [col[0] * 0.45, col[1] * 0.45, col[2] * 0.5, dimOthers ? 120 : 170];
-      return col;
+      if (hl && !hl.has(f.id)) return extrude ? [col[0] * 0.38, col[1] * 0.38, col[2] * 0.44, 255] : [col[0] * 0.45, col[1] * 0.45, col[2] * 0.5, dimOthers ? 120 : 170];
+      return [col[0], col[1], col[2], extrude ? 255 : 215];
     },
     getElevation: f => {
       const c = model.byFips.get(f.id); if (!c) return 0;
@@ -40,8 +41,40 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
     transitions: T,
-    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal], getElevation: [metric, year, highlights] },
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal, !!extrude], getElevation: [metric, year, highlights] },
   });
+}
+
+// ---- Pulsing highlight: built once per set of counties, then animated by changing uniforms only (cheap per frame).
+export function makePulse({ geo, model, fips }) {
+  const set = new Set(fips.filter(Boolean));
+  const feats = geo.countiesFC.features.filter(f => set.has(f.id));
+  if (!feats.length) return null;
+  const few = feats.length <= 12;
+  const pts = few ? feats.map(f => model.byFips.get(f.id)).filter(Boolean) : [];
+  const names = feats.length <= 6 ? pts.map(c => ({ position: [c.lon, c.lat], text: `${c.name}${/county|parish|borough|city|census area|municipio/i.test(c.name) ? '' : ' County'}, ${c.st}`, offset: [0, -30] })) : [];
+  const fill = { data: feats, filled: true, stroked: false, getFillColor: [255, 190, 80, 255], parameters: { depthTest: false } };
+  const line = { data: feats, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: feats.length > 40 ? 1.2 : 2.4,
+    getLineColor: [255, 214, 130, 255], parameters: { depthTest: false } };
+  const label = names.length ? labelLayer({ items: names, id: 'pulse-labels', size: 15, color: [255, 236, 200, 255] }) : null;
+  const PERIOD = 2400;
+  return t => {
+    const p = (Math.sin((t / PERIOD) * Math.PI * 2) + 1) / 2; // 0..1 breathing
+    const out = [
+      new deck.GeoJsonLayer({ id: 'pulse-glow', ...fill, opacity: (few ? 0.18 : 0.1) + p * (few ? 0.34 : 0.18) }),
+      new deck.GeoJsonLayer({ id: 'pulse-line', ...line, lineWidthScale: 1 + p * 1.2, opacity: 0.65 + p * 0.35 }),
+    ];
+    if (few) {
+      for (let k = 0; k < 2; k++) {   // two rings, half a cycle apart
+        const r = ((t / PERIOD) + k / 2) % 1;
+        out.push(new deck.ScatterplotLayer({ id: `pulse-ring-${k}`, data: pts, getPosition: c => [c.lon, c.lat], radiusUnits: 'pixels',
+          getRadius: 1, radiusScale: 8 + r * 44, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2.5,
+          getLineColor: [255, 214, 130, 255], opacity: (1 - r) * 0.9, parameters: { depthTest: false } }));
+      }
+    }
+    if (label) out.push(label);
+    return out;
+  };
 }
 
 export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, id = 'outline' }) {

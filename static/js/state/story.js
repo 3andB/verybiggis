@@ -18,7 +18,8 @@ export function resultTopics(r) {
 const hold = (...texts) => Math.min(15000, 5500 + texts.join(' ').length * 32);
 const label = id => METRICS[id]?.label || id;
 
-export function buildStory(r) {
+// show: part of the continuous show (shorter ending). brief: a later loop of the show (skips the timeline).
+export function buildStory(r, { show = false, brief = false } = {}) {
   const scenes = [];
   const findings = r.findings || [];
   const standouts = r.standouts || [];
@@ -51,7 +52,7 @@ export function buildStory(r) {
     duration: hold(s.fact || '', s.why || ''),
   }));
   const tl = METRICS[r.metric]?.timeline;
-  if (tl?.range && tl.kind !== 'single') {
+  if (tl?.range && tl.kind !== 'single' && !brief) {
     const [a, , b] = tl.range;
     scenes.push({
       kind: 'timeline', label: tl.title, metric: r.metric, fips: r.flagged || [], camera: 'us', timeline: [a, b],
@@ -63,7 +64,7 @@ export function buildStory(r) {
     kind: 'end', label: r.title, metric: r.metric, fips: r.flagged || [], camera: 'us',
     caption: { kicker: 'Your turn', title: 'Ask your own question',
       text: `Everything you just saw came from one SubQ Savant pass over the whole national package${r.context?.prompt_tokens ? ` — ${(r.context.prompt_tokens / 1e6).toFixed(2)} million tokens` : ''}. Ask in the chat to queue the next analysis.` },
-    duration: 9000,
+    duration: show ? 5000 : 9000,
   });
   return scenes;
 }

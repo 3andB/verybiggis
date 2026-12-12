@@ -2,12 +2,12 @@
 import { html, useEffect, useMemo, useRef, useState } from '../lib/preact.js';
 import { useApp, app, toast, openModal } from '../state/store.js';
 import { useServices } from '../state/services.js';
-import { mapApi, selectCommunity, clearHighlights, fitFips, pauseStory, pauseFactTour, animateReveal, stepLayer, playLayers, pauseLayers } from '../state/actions.js';
+import { mapApi, selectCommunity, clearHighlights, fitFips, recenterOnSelection, pauseStory, pauseFactTour, animateReveal, stepLayer, playLayers, pauseLayers } from '../state/actions.js';
 import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
 import { initials } from '../components/ui/chrome.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
-import { countyLayer, outlineLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer, placeLabels, energyLayer, envLayer } from '../components/map/layers.js';
+import { countyLayer, outlineLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer, placeLabels, energyLayer, envLayer, makePulse } from '../components/map/layers.js';
 import { NavControls, LayerPanel, TimeSlider, Legend, CompassRose, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
@@ -55,14 +55,13 @@ export function Workspace() {
   const layers = useMemo(() => {
     const out = [];
     const fade = s.layers.terrain ? 0.45 : s.layers.heatmap ? 0.45 : 1;
-    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && !s.layers.terrain && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1 && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
     if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
     if (s.layers.drivetime && selectedC && s.topic === 'healthcare') out.push(drivetimeLayer({ county: selectedC }));
     if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
     if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));
-    if (s.highlights.length) out.push(outlineLayer({ geo: geo.geo, fips: s.highlights, color: [242, 176, 69], width: 1, id: 'hl-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
     if (s.layers.labels) out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
@@ -107,13 +106,23 @@ export function Workspace() {
     else selectCommunity(r.fips);
   };
 
+  // Highlighted places (facts, findings, replays) pulse and are named on the map.
+  useEffect(() => {
+    if (!api) return;
+    api.setPulse(s.highlights.length ? makePulse({ geo: geo.geo, model, fips: s.highlights }) : null);
+  }, [api, s.highlights, model]);
+  useEffect(() => () => mapApi.current?.setPulse?.(null), []);
+
+  // Entering or leaving full screen re-centres on what is selected, once the map has its new size.
+  const recenterSoon = () => setTimeout(() => { mapApi.current?.resize(); recenterOnSelection(); }, 350);
   const toggleFull = async () => {
     const next = !s.mapFull;
     app.set({ mapFull: next });
     try { if (next) await document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* fullscreen not allowed in this frame — CSS mode still applies */ }
+    recenterSoon();
   };
   useEffect(() => {
-    const onFs = () => { if (!document.fullscreenElement && app.get().mapFull) app.set({ mapFull: false }); };
+    const onFs = () => { if (!document.fullscreenElement && app.get().mapFull) { app.set({ mapFull: false }); recenterSoon(); } };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
