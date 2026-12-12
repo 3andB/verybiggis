@@ -1,8 +1,9 @@
 // deck.gl layer factories. Each returns a configured layer from app data.
-/* global deck */
+/* global deck, d3 */
 import { value, normalized, population, FACILITY_TYPES, driveTimeRings, neighborhoodPoints } from '../../data/model.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
 import { ramp, clamp } from '../../lib/util.js';
+import { STATES, METROS } from '../../data/geography.js';
 import { bivarColor } from './bivariate.js';
 
 const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
@@ -33,10 +34,10 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     getElevation: f => {
       const c = model.byFips.get(f.id); if (!c) return 0;
       const t = normalized(model, c, metric, year);
-      return (800 + t ** 1.5 * 95000) * (hl && !hl.has(f.id) ? 0.2 : 1);
+      return (1500 + t ** 1.25 * 170000) * (hl && !hl.has(f.id) ? 0.2 : 1);
     },
     elevationScale,
-    material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [80, 110, 120] },
+    material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
     transitions: T,
     updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal], getElevation: [metric, year, highlights] },
   });
@@ -129,3 +130,52 @@ export function sitesLayer({ sites, categories, budgetKey, pulse = 0, fresh }) {
 }
 
 export function valueOf(model, fips, metric, year) { const c = model.byFips.get(fips); return c ? value(c, metric, year) : null; }
+
+// Map dressing: state names (and major cities when zoomed in), drawn above the columns.
+let stateLabelCache = null;
+export function placeLabels({ geo, zoom }) {
+  if (!stateLabelCache) {
+    stateLabelCache = geo.statesFC.features.filter(f => STATES[f.id]).map(f => {
+      const c = d3.geoCentroid(f);
+      const small = ['09', '10', '11', '24', '25', '33', '34', '44', '50'].includes(f.id);
+      return { position: [c[0], c[1], 210000], text: small ? STATES[f.id][1] : STATES[f.id][0].toUpperCase(), small };
+    }).filter(d => d.position[0] > -126 || zoom > 4);
+  }
+  const out = [new deck.TextLayer({
+    id: 'state-labels', data: stateLabelCache, getPosition: d => d.position, getText: d => d.text,
+    getSize: d => (d.small ? 9 : 10.5) * Math.min(1.8, Math.max(1, zoom / 3.6)), sizeUnits: 'pixels', characterSet: 'auto',
+    getColor: [245, 240, 230, zoom > 6.5 ? 0 : 150], fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600,
+    fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, outlineWidth: 4, outlineColor: [6, 14, 28, 220],
+    getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: { depthTest: false }, billboard: true,
+    updateTriggers: { getSize: zoom, getColor: zoom },
+  })];
+  if (zoom >= 4.6) {
+    out.push(new deck.TextLayer({
+      id: 'city-labels', data: METROS.filter(m => m[3] >= (zoom > 6 ? 0.2 : 1)), getPosition: m => [m[1], m[2], 230000],
+      getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: 'auto', getColor: [252, 236, 200, 215],
+      fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: { sdf: true, fontSize: 64, buffer: 6 },
+      outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: { depthTest: false }, billboard: true,
+      updateTriggers: { getText: zoom },
+    }), new deck.ScatterplotLayer({
+      id: 'city-dots', data: METROS.filter(m => m[3] >= (zoom > 6 ? 0.2 : 1)), getPosition: m => [m[1], m[2], 230000], getRadius: 2.6,
+      radiusUnits: 'pixels', getFillColor: [252, 236, 200, 230], parameters: { depthTest: false },
+    }));
+  }
+  return out;
+}
+
+// Energy overlay: one glowing column per power plant, height by MW, colour by technology.
+export const TECH_COLORS = {
+  solar: [242, 176, 69], wind: [95, 220, 211], hydro: [90, 150, 235], pumped_storage: [90, 150, 235], nuclear: [170, 130, 230],
+  battery: [120, 220, 120], other_storage: [120, 220, 120], natural_gas: [170, 178, 190], petroleum: [200, 120, 90],
+  coal: [140, 100, 80], biomass: [150, 190, 90], geothermal: [235, 110, 90], other: [200, 200, 200],
+};
+export function energyLayer({ plants, zoom }) {
+  const r = Math.max(1500, 9000 / Math.max(1, zoom - 2.5));
+  return new deck.ColumnLayer({
+    id: 'energy-plants', data: plants, pickable: true, diskResolution: 10, radius: r, extruded: true,
+    getPosition: d => d.p, getElevation: d => 6000 + Math.sqrt(d.mw) * 5200,
+    getFillColor: d => [...(TECH_COLORS[d.t] || TECH_COLORS.other), d.s === 'planned' ? 120 : 235],
+    material: { ambient: 0.7, diffuse: 0.6, shininess: 60 }, updateTriggers: { radius: zoom },
+  });
+}

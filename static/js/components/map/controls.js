@@ -19,6 +19,21 @@ export function NavControls({ api, bearing = 0, pitch = 0, full, onFull }) {
   </div>`;
 }
 
+// Decorative compass rose that turns with the map and tilts with the pitch; click to face north.
+export function CompassRose({ bearing = 0, pitch = 0, onClick }) {
+  const ticks = Array.from({ length: 24 }, (_, i) => i * 15);
+  return html`<button class="compass-rose" onClick=${onClick} aria-label="Compass: click to face north" title="Face north">
+    <svg viewBox="-50 -50 100 100" style=${`transform:perspective(220px) rotateX(${Math.min(55, pitch * 0.8)}deg) rotate(${-bearing}deg)`} aria-hidden="true">
+      <circle r="44" class="cr-ring" /><circle r="35" class="cr-ring2" />
+      ${ticks.map(a => html`<line x1="0" y1=${a % 90 ? -40 : -44} x2="0" y2="-35" transform=${`rotate(${a})`} class=${a % 90 ? 'cr-tick' : 'cr-tick is-major'} />`)}
+      <path d="M0 -33 L7 0 L0 6 L-7 0 Z" class="cr-n" /><path d="M0 33 L7 0 L0 -6 L-7 0 Z" class="cr-s" />
+      <path d="M-33 0 L0 5 L4 0 L0 -5 Z" class="cr-ew" /><path d="M33 0 L0 5 L-4 0 L0 -5 Z" class="cr-ew" />
+      <circle r="3" class="cr-hub" />
+      <text y="-21" class="cr-l is-n">N</text><text y="27" class="cr-l">S</text><text x="24" y="3.5" class="cr-l">E</text><text x="-24" y="3.5" class="cr-l">W</text>
+    </svg>
+  </button>`;
+}
+
 export function LevelSwitch({ level, onChange, canDrill }) {
   const opts = [['national', 'National'], ['state', 'State'], ['county', 'County'], ['neighborhood', 'Neighborhood']];
   return html`<div class="level-switch" role="radiogroup" aria-label="Geographic level">
@@ -33,13 +48,14 @@ export const LAYER_DEFS = [
   { id: 'heatmap', label: 'Population heatmap', icon: 'heat' },
   { id: 'facilities', label: 'Healthcare facilities', icon: 'pin', topics: ['healthcare'] },
   { id: 'drivetime', label: 'Drive-time areas', icon: 'route', topics: ['healthcare'] },
+  { id: 'plants', label: 'Power plants (EIA)', icon: 'bolt', topics: ['energy'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
   { id: 'terrain', label: '3D terrain relief', icon: 'mountain' },
 ];
 
-export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose }) {
-  return html`<div class="layer-panel float-panel" role="dialog" aria-label="Map layers">
-    <header><h3>Map overlays</h3><${IconButton} icon="x" label="Close overlays" onClick=${onClose} /></header>
+export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose, inline }) {
+  return html`<div class=${inline ? 'layer-panel is-inline' : 'layer-panel float-panel'} role=${inline ? 'group' : 'dialog'} aria-label="Map overlays">
+    <header><h3>Map overlays</h3>${!inline && html`<${IconButton} icon="x" label="Close overlays" onClick=${onClose} />`}</header>
     ${metrics.length > 0 && html`<p class="panel-sub">Indicator</p>`}
     <div class="metric-list">
       ${metrics.map(m => html`<button class=${`metric-opt ${m === metric ? 'is-on' : ''}`} aria-pressed=${String(m === metric)} onClick=${() => onMetric(m)}>

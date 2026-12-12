@@ -55,7 +55,7 @@ export function HeroMap({ geo, model }) {
     ];
   }, [geo, model]);
   const trips = useMemo(buildTrips, []);
-  // "scanning" pulses at areas of high modeled care need
+  // "scanning" pulses at the counties with the largest healthcare access gaps (real GeoAmCan data)
   const hot = useMemo(() => model.counties.filter(c => !/^(02|15)/.test(c.fips)).sort((a, b) => b.m.shortage - a.m.shortage)
     .filter((c, i, arr) => arr.slice(0, i).every(o => km(o.lon, o.lat, c.lon, c.lat) > 160)).slice(0, 22)
     .map((c, i) => ({ p: [c.lon, c.lat], o: (i * 397) % 2400 })), [model]);
@@ -93,5 +93,5 @@ export function HeroMap({ geo, model }) {
     raf.current = requestAnimationFrame(tick);
   };
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
-  return html`<${MapView} geo=${geo} view=${VIEWS.hero} onReady=${onReady} class="hero-map" label="Animated map of American communities with illustrative population layers" />`;
+  return html`<${MapView} geo=${geo} view=${VIEWS.hero} onReady=${onReady} class="hero-map" label="Animated 3D map of American communities from GeoAmCan county data" />`;
 }

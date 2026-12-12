@@ -226,3 +226,48 @@ export function reportMarkdown(r) {
   ];
   return lines.join('\n');
 }
+
+// ---------- Analysis tour: ◀ ▶ on the title bar step through public analyses (newest first) and replay each.
+export async function gotoAnalysis(dir) {
+  let at = app.get().analysisTour;
+  if (!at) {
+    try { const d = await api('/public/results?limit=30'); at = { list: d.items || [], i: -1 }; }
+    catch { toast('Could not load past analyses', 'warn'); return; }
+    if (!at.list.length) { toast('Past analyses appear here once SubQ finishes one'); return; }
+    const cur = app.get().mapAnalysis?.id;
+    at.i = at.list.findIndex(r => r.id === cur); // -1 when nothing on the map: ▶ older lands on the newest
+  }
+  let k = at.i + (dir > 0 ? 1 : dir < 0 ? -1 : 0);   // dir>0 = older (further down the list)
+  if (k >= at.list.length && at.list.length) {
+    try {
+      const d = await api(`/public/results?limit=30&before=${at.list[at.list.length - 1].id}`);
+      if (d.items?.length) at = { ...at, list: [...at.list, ...d.items] };
+    } catch { /* stay at the end */ }
+  }
+  k = Math.max(0, Math.min(at.list.length - 1, k));
+  app.set({ analysisTour: { ...at, i: k }, factTour: app.get().factTour && { ...app.get().factTour, playing: false } });
+  clearTimeout(factTimer);
+  try { playStory(await fetchPublicResult(at.list[k].id)); } catch { toast('Could not load that analysis', 'warn'); }
+}
+export const olderAnalysis = () => gotoAnalysis(1);
+export const newerAnalysis = () => gotoAnalysis(-1);
+
+// ---------- Layer tour: ◀ ▶ on the layer row step through the topic's layers; ▶ cycles them.
+let layerTimer = 0;
+const LAYER_MS = 6000;
+export function stepLayer(dir, list) {
+  const s = app.get();
+  const L = list || s.layerList || [];
+  if (!L.length) return;
+  const i = L.indexOf(s.metric);
+  const k = ((i < 0 ? 0 : i + dir) % L.length + L.length) % L.length;
+  app.set({ metric: L[k], bivar: null, layerList: L });
+  animateReveal();
+  if (s.layerTour) { clearTimeout(layerTimer); layerTimer = setTimeout(() => stepLayer(1), LAYER_MS); }
+}
+export function playLayers(list) {
+  pauseStory();
+  app.set({ layerTour: true, layerList: list });
+  stepLayer(1, list);
+}
+export function pauseLayers() { clearTimeout(layerTimer); if (app.get().layerTour) app.set({ layerTour: false }); }

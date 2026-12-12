@@ -3,6 +3,7 @@
 The package is deterministic per snapshot, so the large static prefix is identical
 across questions; only the short conversation tail changes.
 """
+import json
 import os
 import random
 
@@ -49,6 +50,10 @@ DATASETS = {
     "census-permits": {"name": "Building Permits Survey", "owner": "U.S. Census Bureau", "vintage": "2025"},
     "census-pep": {"name": "Population Estimates", "owner": "U.S. Census Bureau", "vintage": "Vintage 2025"},
     "verybiggis-derived": {"name": "Derived indicators (per-10k rates, ER distance, access-gap index)", "owner": "verybiggis from the above", "vintage": "computed at snapshot build"},
+    "eia-860m": {"name": "EIA-860M monthly generator inventory", "owner": "U.S. EIA", "vintage": "October 2026 (preliminary)"},
+    "lbnl-interconnection-queues": {"name": "Interconnection queue requests", "owner": "Lawrence Berkeley National Laboratory", "vintage": "through 2025-12-31"},
+    "usgs-wind-turbines": {"name": "U.S. Wind Turbine Database", "owner": "USGS", "vintage": "2026-09-28"},
+    "usgs-solar-arrays": {"name": "Large-scale solar array footprints", "owner": "USGS", "vintage": "2026-04-14"},
 }
 
 COUNTY_COLS = [  # (header, data key)
@@ -72,6 +77,10 @@ COUNTY_COLS = [  # (header, data key)
     ("rentburden", "housingBurden"), ("rent2inc", "rentToIncome"), ("homeval", "homeValue"), ("rent", "medianRent"),
     ("hpi5", "hpiGrowth5"), ("permits1k", "permitsPer1k"), ("vacant", "vacancy"), ("renters", "renterShare"),
     ("pressure", "housingPressure"),
+    # energy
+    ("en_mw", "energyCap"), ("en_mw1k", "energyPer1k"), ("clean", "cleanShare"), ("fossil_mw", "fossilMW"),
+    ("plan_mw", "plannedMW"), ("ret_mw", "retiredMW"), ("q_n", "queueN"), ("q_mw", "queueMW"),
+    ("turbines", "windTurbines"), ("solar_mw", "solarMW"), ("transition", "energyTransition"),
 ]
 
 HOSPITAL_TYPES = {
@@ -96,9 +105,15 @@ popchg=% population change 2020-2025 (Census estimates); distress=verybiggis eco
 Housing: rentburden=% of renter households paying 30%+ of income on rent; rent2inc=12 x median rent / median household income %;
 homeval=median home value $; rent=median gross rent $/month; hpi5=% home price change over 5 years (FHFA);
 permits1k=new housing units permitted per 1,000 residents (latest year); vacant=% of homes vacant; renters=% of households renting;
-pressure=verybiggis housing pressure index 0-100 (higher = more pressure). Blank = not reported or not yet built.
+pressure=verybiggis housing pressure index 0-100 (higher = more pressure).
+Energy (EIA-860M Oct 2026, LBNL queues 2025, USGS wind/solar): en_mw=operating generating capacity MW; en_mw1k=operating MW per 1,000
+residents; clean=% of operating MW from solar/wind/hydro/geothermal/nuclear/storage; fossil_mw=operating coal/gas/oil MW;
+plan_mw=planned new MW; ret_mw=retired fossil MW; q_n/q_mw=active interconnection-queue requests and requested MW;
+turbines=wind turbines; solar_mw=large solar array MW; transition=verybiggis energy transition index 0-100 (higher = faster).
+Blank = not reported or not yet built.
 hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
 nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
+power_plants: EIA plants >=1 MW; tech=main technology by MW; mw=nameplate MW; status=operating or planned.
 tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
 pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1.
 """ + relationships.LEGEND
@@ -153,7 +168,21 @@ def build_sections(snapshot_id):
                         r3(f.lon), r3(f.lat)] for f in nh])},
         {"key": "tracts", "label": "Census tracts", "rows": len(tracts), "text": _tract_text(tracts)},
     ]
+    plants = _plants()
+    if plants:
+        sections.insert(5, {"key": "power_plants", "label": "Power plants", "rows": len(plants),
+                            "text": _csv(["plant", "name", "county_fips", "tech", "mw", "status", "lon", "lat"],
+                                         [[p["id"], p["n"], p["f"], p["t"], p["mw"], p["s"], round(p["p"][0], 2), round(p["p"][1], 2)]
+                                          for p in plants])})
     return sections
+
+
+def _plants():
+    from topics_data import ENERGY_PLANTS_FILE
+    try:
+        return json.loads(ENERGY_PLANTS_FILE.read_text())["plants"]
+    except (OSError, ValueError, KeyError):
+        return []
 
 
 def _tract_text(tracts):
@@ -194,14 +223,14 @@ def get_package(snap: ContextSnapshot):
         if key in _cache:
             return _cache[key]
     sections = build_sections(snap.id)
-    head = "# verybiggis national community context package (healthcare, economy, housing)\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    head = "# verybiggis national community context package (healthcare, economy, housing, energy)\n\n" + _methodology(snap) + "\n\n" + LEGEND
     cpt = chars_per_token()
     budget_chars = int(TOKEN_BUDGET * cpt)
     notes = []
     # Trim from the least essential end if over budget (tracts first, then nursing homes).
     def total():
         return len(head) + sum(len(s["text"]) + 40 for s in sections)
-    for drop in ("tracts", "nursing_homes", "health_centers"):
+    for drop in ("tracts", "power_plants", "nursing_homes", "health_centers"):
         if total() <= budget_chars:
             break
         sec = next(s for s in sections if s["key"] == drop)

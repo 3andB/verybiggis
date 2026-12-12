@@ -11,6 +11,7 @@ import { TOPICS, METRICS } from '../data/topics.js';
 import { normalized } from '../data/model.js';
 import { classify } from '../data/research.js';
 import { runScenario, PRESETS } from '../data/careScenario.js';
+import { api } from '../services/http.js';
 
 export const SUGGESTIONS = [
   'Where does America need more healthcare?',
@@ -99,6 +100,12 @@ function Marquee() {
 export function Home() {
   const { geo } = useServices();
   const model = geo.model;
+  const [pkg, setPkg] = useState(null);
+  useEffect(() => { api('/public/status').then(d => setPkg(d.package), () => {}); }, []);
+  const counties = pkg?.sections?.find(x => x.key === 'counties')?.rows || 3144;
+  const nReal = Object.values(METRICS).filter(m => m.real).length;
+  const nData = pkg?.datasets?.length || 14;
+  const tokens = pkg?.est_tokens;
   return html`<div class="home">
     <${TopNav} overlay />
     <main id="main" tabindex="-1">
@@ -119,12 +126,12 @@ export function Home() {
           </div>
         </div>
         <div class="hero-stats rise" style="animation-delay:.5s" aria-label="What this demonstration holds in view">
-          <p><strong><${CountUp} to=${model.counties.length} /></strong><span>counties</span></p>
-          <p><strong><${CountUp} to=${17} ms=${1200} /></strong><span>indicators each</span></p>
-          <p><strong><${CountUp} to=${21} ms=${1200} /></strong><span>years, 2010–2030</span></p>
-          <p><strong>1</strong><span>context, all at once</span></p>
+          <p><strong><${CountUp} to=${counties} /></strong><span>counties, every one</span></p>
+          <p><strong><${CountUp} to=${nReal} ms=${1200} /></strong><span>real indicators</span></p>
+          <p><strong><${CountUp} to=${nData} ms=${1200} /></strong><span>public datasets</span></p>
+          <p><strong>${tokens ? `${(tokens / 1e6).toFixed(2)}M` : '~3M'}</strong><span>tokens in one SubQ context</span></p>
         </div>
-        <p class="hero-note"><span class="scan-dot"></span> Amber pulses mark areas of high modeled care need · illustrative data</p>
+        <p class="hero-note"><span class="scan-dot"></span> Pulses mark the counties with the biggest healthcare access gaps · GeoAmCan data</p>
       </section>
       <${Marquee} />
 
@@ -164,8 +171,10 @@ export function Home() {
 function Story({ topic, geo, model, flip }) {
   const metric = topic.storyMetric;
   const def = METRICS[metric];
-  const paperRamp = def.ramp === 'ember' ? 'paperEmber' : 'paperTide';
+  const src = def?.real ? 'GeoAmCan data' : 'illustrative · real data coming';
+  const paperRamp = def?.ramp === 'ember' ? 'paperEmber' : 'paperTide';
   const colorFor = useCallback(fips => { const c = model.byFips.get(fips); return c ? rampColor(paperRamp, normalized(model, c, metric, 2024)) : '#e8e0cf'; }, [model, metric]);
+  if (!def) return null;
   return html`<article class=${`story ${flip ? 'is-flip' : ''}`} aria-labelledby=${'story-' + topic.id}>
     <div class="wrap story-grid">
       <div class="story-text">
@@ -178,10 +187,10 @@ function Story({ topic, geo, model, flip }) {
         <a class="story-explore" href=${'#explore-' + topic.id}>Explore ${topic.name.toLowerCase()} on the map <${Icon} name="arrowUpR" size=${16} /></a>
       </div>
       <figure class="story-map">
-        <${MiniMap} geo=${geo} colorFor=${colorFor} paper label=${`${def.label} by county, illustrative`} height=${420} />
+        <${MiniMap} geo=${geo} colorFor=${colorFor} paper label=${`${def.label} by county, ${src}`} height=${420} />
         <figcaption>
           <span class="story-legend" style=${`background:linear-gradient(90deg,${[0, 0.25, 0.5, 0.75, 1].map(t => rampColor(paperRamp, t)).join(',')})`}></span>
-          <span>${def.label} by county · lower to higher · illustrative data</span>
+          <span>${def.label} by county · lower to higher · ${src}</span>
         </figcaption>
       </figure>
     </div>
@@ -203,7 +212,7 @@ function CareFeature({ geo, model }) {
         <h2 id="care-title">If America had $1 billion to improve healthcare access, where could it make the greatest difference?</h2>
         <p class="lead">Weigh aging, poverty, distance, rural need and the facilities that already exist. Choose primary care, skilled nursing, behavioral health or rural hubs, and watch the map redraw where a hypothetical investment would go.</p>
         <a class="btn btn-warm btn-lg" href="#care"><span>Open Where America Needs Care</span><${Icon} name="arrowR" size=${18} /></a>
-        <p class="care-note">A hypothetical scenario on illustrative data, with every assumption shown.</p>
+        <p class="care-note">A hypothetical scenario on GeoAmCan county data, with every assumption shown.</p>
       </div>
       <figure class="care-preview">
         <${MiniMap} geo=${geo} colorFor=${colorFor} label="Counties selected in a hypothetical $1 billion scenario" height=${380} />

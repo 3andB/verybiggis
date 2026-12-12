@@ -11,6 +11,7 @@ const GROUPS = [
   ['Healthcare', ['shortage', 'providers', 'drive', 'uninsured']],
   ['Economy', ['econDistress', 'unemployment', 'income']],
   ['Housing', ['housingPressure', 'housingBurden', 'homeValue']],
+  ['Energy', ['energyTransition', 'cleanShare', 'energyPer1k', 'queueMW']],
 ];
 
 // Share of counties with a lower value (0-100).

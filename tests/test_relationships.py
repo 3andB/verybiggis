@@ -97,3 +97,23 @@ def test_status_package_lists_sources_without_private_fields():
             assert pkg["columns"] > 20 and len(pkg["datasets"]) >= 8
             assert all(set(x) == {"name", "owner", "vintage"} for x in pkg["datasets"])
         assert all("ip" not in k for row in d["line"] + d["now"] for k in row)
+
+
+def test_energy_metrics_route_to_energy_topic():
+    from research import result_topics, _metric_for
+    assert result_topics("energyTransition", {"x": "energyTransition", "y": "econDistress"}) == ["energy", "economy"]
+    assert _metric_for("Where is solar power growing fastest?") == "energyTransition"
+
+
+def test_energy_plants_route_serves_public_points(client=None):
+    from app import app
+    from topics_data import ENERGY_PLANTS_FILE
+    if not ENERGY_PLANTS_FILE.exists():
+        return
+    with app.test_client() as c:
+        r = c.get("/api/geo/energy-plants")
+        assert r.status_code == 200
+        p = r.get_json()["plants"][0]
+        assert set(p) == {"id", "n", "f", "t", "mw", "s", "p", "ev"}
+        assert r.headers.get("ETag")
+        assert c.get("/api/geo/energy-plants", headers={"If-None-Match": r.headers["ETag"]}).status_code == 304

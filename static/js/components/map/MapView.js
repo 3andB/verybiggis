@@ -9,7 +9,7 @@ export const MAX_BEARING = 30;
 export const US_BOUNDS = [[-124.8, 24.4], [-66.9, 49.4]];
 
 export const VIEWS = {
-  national: { center: [-97.5, 38.6], zoom: 3.55, pitch: 42, bearing: -8 },
+  national: { center: [-97.5, 38.6], zoom: 3.55, pitch: 52, bearing: -14 },
   hero: { center: [-96.5, 37.4], zoom: 3.6, pitch: 52, bearing: -12 },
   flat: { center: [-97.5, 38.6], zoom: 3.5, pitch: 0, bearing: 0 },
 };
@@ -21,11 +21,14 @@ export function baseStyle(geo) {
       nation: { type: 'geojson', data: geo.nation },
       states: { type: 'geojson', data: geo.stateMesh },
       counties: { type: 'geojson', data: geo.countiesFC },
+      graticule: { type: 'geojson', data: graticule() },
     },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#050b16' } },
-      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': 14, 'line-blur': 14, 'line-opacity': 0.16 } },
-      { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#0b182b' } },
+      { id: 'bg', type: 'background', paint: { 'background-color': '#060e1c' } },
+      { id: 'grat-minor', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], false], paint: { 'line-color': 'rgba(142,234,227,0.06)', 'line-width': 0.6 } },
+      { id: 'grat-major', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], true], paint: { 'line-color': 'rgba(142,234,227,0.13)', 'line-width': 0.8, 'line-dasharray': [3, 3] } },
+      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': 22, 'line-blur': 18, 'line-opacity': 0.22 } },
+      { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#13263f' } },
       { id: 'county-lines', type: 'line', source: 'counties', minzoom: 4.6, paint: { 'line-color': 'rgba(245,240,230,0.10)', 'line-width': 0.5 } },
       { id: 'state-lines', type: 'line', source: 'states', paint: { 'line-color': 'rgba(245,240,230,0.28)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.6] } },
       { id: 'coast', type: 'line', source: 'nation', paint: { 'line-color': 'rgba(142,234,227,0.45)', 'line-width': 0.8 } },
@@ -53,7 +56,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
       return;
     }
     const overlay = new deck.MapboxOverlay({
-      interleaved: false, layers, pickingRadius: 4, useDevicePixels: Math.min(window.devicePixelRatio || 1, 2),
+      interleaved: false, layers, effects: lighting(), pickingRadius: 4, useDevicePixels: Math.min(window.devicePixelRatio || 1, 2),
       onClick: info => st.current.onClick?.(info),
       getTooltip: info => st.current.getTooltip?.(info) || null,
     });
@@ -83,6 +86,25 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
   useEffect(() => { st.current.boundaries = boundaries; if (st.current.loaded) applyBoundaries(st.current.map, boundaries); }, [boundaries]);
 
   return html`<div class=${`mapview ${cls}`} ref=${el} role="application" aria-label=${label}></div>`;
+}
+
+// Gentle latitude/longitude lines every 5° (major every 10°), clipped to a box around North America.
+function graticule() {
+  const f = [];
+  for (let lon = -170; lon <= -50; lon += 5) f.push({ type: 'Feature', properties: { major: lon % 10 === 0 }, geometry: { type: 'LineString', coordinates: Array.from({ length: 13 }, (_, i) => [lon, 15 + i * 5]) } });
+  for (let lat = 15; lat <= 75; lat += 5) f.push({ type: 'Feature', properties: { major: lat % 10 === 0 }, geometry: { type: 'LineString', coordinates: Array.from({ length: 25 }, (_, i) => [-170 + i * 5, lat]) } });
+  return { type: 'FeatureCollection', features: f };
+}
+
+// Warm key light from the south-west plus a cool fill, so extruded counties read as 3D.
+function lighting() {
+  try {
+    return [new deck.LightingEffect({
+      ambient: new deck.AmbientLight({ color: [255, 255, 255], intensity: 1.15 }),
+      key: new deck.DirectionalLight({ color: [255, 232, 200], intensity: 1.5, direction: [3, 6, -4] }),
+      fill: new deck.DirectionalLight({ color: [140, 220, 235], intensity: 0.55, direction: [-4, -3, -2] }),
+    })];
+  } catch { return []; }
 }
 
 function homePadding(map) {

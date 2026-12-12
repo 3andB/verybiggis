@@ -70,6 +70,17 @@ LAYER_METRICS = {
                    "fmt": "signed", "sense": "need", "ramp": "ember", "topic": "housing"},
     "permitsPer1k": {"label": "New homes permitted", "short": "Permits", "unit": "units per 1,000 residents",
                      "fmt": "one", "sense": "good", "ramp": "tide", "topic": "housing"},
+    # Energy
+    "energyTransition": {"label": "Energy transition", "short": "Transition", "unit": "index, 0–100 (higher = faster)",
+                         "fmt": "int", "sense": "good", "ramp": "tide", "topic": "energy"},
+    "cleanShare": {"label": "Clean share of power capacity", "short": "Clean share", "unit": "% of operating MW",
+                   "fmt": "pct", "sense": "good", "ramp": "tide", "topic": "energy"},
+    "energyPer1k": {"label": "Power capacity per resident", "short": "MW per 1k", "unit": "MW per 1,000 residents",
+                    "fmt": "one", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
+    "queueMW": {"label": "Projects waiting to connect", "short": "Queue MW", "unit": "MW in active queue requests",
+                "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
+    "fossilMW": {"label": "Fossil power capacity", "short": "Fossil MW", "unit": "MW of coal, gas and oil",
+                 "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
 }
 
 SCHEMA = {
@@ -121,8 +132,9 @@ SCHEMA = {
 }
 
 SYSTEM_PROMPT = """You are verybiggis, a geographic intelligence analyst for U.S. communities: healthcare access,
-economy and housing. You are given ONE complete national context package: every U.S. county with health-workforce,
-vulnerability, facility, economic and housing indicators, every CMS hospital, every HRSA health-center site, every CMS nursing home and every census
+economy, housing and energy. You are given ONE complete national context package: every U.S. county with health-workforce,
+vulnerability, facility, economic, housing and energy indicators, every CMS hospital, every HRSA health-center site, every CMS nursing home,
+every EIA power plant of 1 MW or more and every census
 tract's social-vulnerability profile, all sourced through GeoAmCan. Analyse across the whole package at once:
 compare places nationally, find regional patterns, and use tracts or facility rows when they sharpen a finding.
 
@@ -136,7 +148,8 @@ Rules:
   provider supply -> providers; overall access or need -> shortage; older adults -> share65; poverty -> poverty;
   insurance -> uninsured; jobs, unemployment or economic hardship -> econDistress, unemployment or jobGrowth;
   income -> income; housing costs or affordability -> housingPressure or housingBurden; home prices -> homeValue or
-  hpiGrowth5; new construction -> permitsPer1k. Use density ONLY when the question is about where people live.
+  hpiGrowth5; new construction -> permitsPer1k; energy transition, renewables or the grid -> energyTransition, cleanShare,
+  queueMW, energyPer1k or fossilMW. Use density ONLY when the question is about where people live.
 - When a question connects topics (e.g. health and the economy), compare the indicators county by county and describe
   how they move together, using exact counts of counties in each combination. Describe associations, not causes:
   "counties with X also tend to have Y", never "X causes Y" or "improving X will raise Y".
@@ -198,6 +211,7 @@ _METRIC_WORDS = [("drive", r"\b(distance|far|miles|drive|travel|emergency|\ber\b
                  ("providers", r"\b(doctor|physician|clinician|provider|primary.care|pcp)"),
                  ("uninsured", r"\b(insur|uninsur|coverage)"), ("share65", r"\b(older|elder|senior|65|aging|ageing)"),
                  ("housingPressure", r"\b(housing|rent|afford|home price|homeless)"),
+                 ("energyTransition", r"\b(energy|power|solar|wind|grid|renewable|electric|coal|clean)"),
                  ("econDistress", r"\b(job|unemploy|econom|wage|left behind)"),
                  ("poverty", r"\b(poverty|poor|income)")]
 
@@ -576,10 +590,10 @@ ROUTER_SCHEMA = {
 }
 
 ROUTER_PROMPT = """You are the conversational front desk of verybiggis, a geographic intelligence app about U.S.
-communities: healthcare access, the economy and housing (education, community resilience and public investment are
-coming soon and still use illustrative data). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
-token package with every county (health, economic and housing indicators), hospital, health-center site, nursing home
-and census tract (data from GeoAmCan). You decide each turn.
+communities: healthcare access, the economy, housing and energy (education, community resilience and public investment
+are coming soon and still use illustrative data). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
+token package with every county (health, economic, housing and energy indicators), hospital, health-center site, nursing home,
+power plant and census tract (data from GeoAmCan). You decide each turn.
 
 route = "chat" when you can answer well right now from what you are given: greetings, how the app works, what a
 dataset/indicator/method means, clarifying or explaining the previous answer, or a fact about the selected county or
@@ -796,6 +810,17 @@ def _facts(snap_id):
         doubled = [x for x in hp if x[2]["hpiGrowth5"] >= 60]
         facts.append(f"Home prices rose 60% or more in five years in {len(doubled):,} of {len(hp):,} counties "
                      f"FHFA tracks.")
+    en = [x for x in d if x[2].get("energyCap")]
+    if en:
+        top = max(en, key=lambda x: x[2]["energyCap"])
+        facts.append(f"{top[0]}, {top[1]} hosts the most operating power capacity of any county: "
+                     f"{top[2]['energyCap']:,.0f} MW (EIA-860M).")
+        q = max(d, key=lambda x: x[2].get("queueMW") or 0)
+        if q[2].get("queueMW"):
+            facts.append(f"{q[0]}, {q[1]} has the most power waiting to connect: {q[2]['queueMW']:,.0f} MW in "
+                         f"{q[2].get('queueN', 0):,} active interconnection requests (LBNL).")
+        clean = [x for x in en if (x[2].get("cleanShare") or 0) >= 99]
+        facts.append(f"{len(clean):,} counties already get 99%+ of their operating power capacity from clean sources.")
     _facts_cache.clear()
     _facts_cache[snap_id] = facts
     return facts
@@ -956,6 +981,21 @@ def health_layers():
         }, separators=(",", ":"))
     return Response(_layers_cache[ver], mimetype="application/json",
                     headers={"ETag": etag, "Cache-Control": "public, max-age=300"})
+
+
+@bp.get("/geo/energy-plants")
+def energy_plants():
+    """Power plants >= 1 MW for the Energy map overlay (public EIA data, built by topics_data.build_energy)."""
+    from topics_data import ENERGY_PLANTS_FILE
+    try:
+        st = ENERGY_PLANTS_FILE.stat()
+    except OSError:
+        return jsonify(error="Energy data not built yet"), 503
+    etag = f'"plants-{int(st.st_mtime)}-{st.st_size}"'
+    if request.headers.get("If-None-Match") == etag:
+        return Response(status=304, headers={"ETag": etag})
+    return Response(ENERGY_PLANTS_FILE.read_bytes(), mimetype="application/json",
+                    headers={"ETag": etag, "Cache-Control": "public, max-age=600"})
 
 
 _fac_cache = {}

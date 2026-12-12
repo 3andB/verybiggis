@@ -39,7 +39,7 @@ export function HowItWorks() {
           <div>
             <h2>What happens when you ask</h2>
             <p class="lead">Each question moves through six visible stages. In the workspace this sequence is linked to the map, and the transparency panel lists the datasets, coverage, records and limitations behind the answer.</p>
-            <p class="demo-note"><${Icon} name="info" size=${15} /><span>In this preview the sequence is simulated on illustrative data. Live SubQ requests replace it in the next phase.</span></p>
+            <p class="demo-note"><${Icon} name="info" size=${15} /><span>Live: every public question runs this sequence on SubQ Savant with the full ~3M-token GeoAmCan package. Watch one from the Explore map.</span></p>
           </div>
           <${ResearchProgress} stage=${Math.min(stage, RESEARCH_STAGES.length - 1)} done=${stage >= RESEARCH_STAGES.length} flagged=${flagged} model=${geo.model} geo=${geo.geo} />
         </div>

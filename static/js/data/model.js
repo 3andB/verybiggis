@@ -321,6 +321,14 @@ export const ABOUT_REAL = {
   homeValue: 'Median value of owner-occupied homes (ACS 2020–2024). On the timeline it moves with the FHFA house price index for the county.',
   hpiGrowth5: 'How much home prices rose over the latest five years (FHFA county house price index).',
   permitsPer1k: 'New housing units authorized by building permits in the latest year, per 1,000 residents (Census Building Permits Survey).',
+  energyTransition: 'How fast the county’s power mix is changing, 0–100 (higher = faster). It blends the clean share of operating ' +
+    'generating capacity (35%), active interconnection-queue requests per resident (25%), planned new capacity per resident (20%) and ' +
+    'fossil capacity already retired (20%), each ranked against every county. Sources: EIA-860M (October 2026) and the LBNL queue (2025).',
+  cleanShare: 'Share of operating generating capacity (MW) from solar, wind, hydro, geothermal, nuclear and batteries (EIA-860M, October 2026). ' +
+    'Counties with no plants have no value.',
+  energyPer1k: 'Operating power-plant capacity in megawatts per 1,000 residents (EIA-860M). High values mark counties that host plants serving a wider region.',
+  queueMW: 'Megawatts requested by projects actively waiting to connect to the grid (Lawrence Berkeley National Laboratory interconnection queues, through 2025).',
+  fossilMW: 'Operating coal, natural-gas and oil generating capacity in megawatts (EIA-860M).',
 };
 
 export function applyRealData(model, layers, facilities) {

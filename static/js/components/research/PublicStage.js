@@ -7,7 +7,7 @@ import { html, useEffect, useRef, useState } from '../../lib/preact.js';
 import { app, useApp, toast, openModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
 import { showFindings, playStory, pauseStory, resumeStory, stepStory, gotoScene, stopStory, fetchPublicResult, miniOf,
-  nextFact, prevFact, playFactTour, pauseFactTour } from '../../state/actions.js';
+  olderAnalysis, newerAnalysis } from '../../state/actions.js';
 export { fetchPublicResult };
 import { Icon } from '../ui/Icon.js';
 
@@ -108,28 +108,26 @@ export function TitleBar({ topicName }) {
   useTick();
   const st = useApp(s => s.publicStatus);
   const story = useApp(s => s.story);
-  const tour = useApp(s => s.factTour);
+  const at = useApp(s => s.analysisTour);
   const ma = useApp(s => s.mapAnalysis);
-  const label = useApp(s => s.highlightLabel);
   const now = st?.now?.[0];
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
   const reading = now ? now.reasoning_chunks * TOK_PER_CHUNK : 0;
   const tokens = useCountUp(now ? (st.package?.est_tokens || 0) + reading : null);
-  const fact = tour && tour.i >= 0 ? tour.facts[tour.i] : null;
-  const showingFact = fact && label === fact.title;
-  const openSubQ = () => openModal('subq', now ? { tab: 'now' } : { tab: 'past', id: ma?.id || st?.latest?.[0]?.id });
+  const nFacts = useFactCount();
+  const pos = at && at.i >= 0 ? at.i : (st?.latest || []).findIndex(r => r.id === ma?.id);
+  const playPause = () => (story?.playing ? pauseStory() : story ? resumeStory() : olderAnalysis());
   return html`<div class="titlebar">
     <div class="tb-current">
-      <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? 'Current analysis' : topicName}</span>
+      <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? (pos > 0 ? 'Past analysis' : 'Current analysis') : topicName}</span>
       <div class="tb-text">
-        <span class="hl-name">${ma ? (ma.title || ma.question) : 'Ask a question, or tour the stand-out facts SubQ has found'}</span>
-        ${showingFact ? html`<span class="tb-sub">Stand-out fact ${tour.i + 1} of ${tour.facts.length} · <b>${fact.title}</b></span>`
-          : story ? html`<span class="tb-sub">Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
+        <span class="hl-name">${ma ? (ma.title || ma.question) : 'Press ▶ to replay what SubQ found, or ask your own question'}</span>
+        ${story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
       </div>
-      <div class="tb-nav" role="group" aria-label="Stand-out facts from every analysis">
-        <button class="icon-btn" aria-label="Previous stand-out fact" onClick=${prevFact}><${Icon} name="chevL" size=${18} /></button>
-        <button class="icon-btn" aria-label=${tour?.playing ? 'Pause the fact tour' : 'Tour stand-out facts'} onClick=${tour?.playing ? pauseFactTour : playFactTour}><${Icon} name=${tour?.playing ? 'pause' : 'play'} size=${16} /></button>
-        <button class="icon-btn" aria-label="Next stand-out fact" onClick=${nextFact}><${Icon} name="chevR" size=${18} /></button>
+      <div class="tb-nav" role="group" aria-label="Step through SubQ analyses">
+        <button class="icon-btn" aria-label="Older analysis" title="Older analysis" onClick=${olderAnalysis}><${Icon} name="chevL" size=${18} /></button>
+        <button class="icon-btn" aria-label=${story?.playing ? 'Pause the replay' : 'Play the replay'} onClick=${playPause}><${Icon} name=${story?.playing ? 'pause' : 'play'} size=${16} /></button>
+        <button class="icon-btn" aria-label="Newer analysis" title="Newer analysis" disabled=${pos === 0 && !!ma} onClick=${newerAnalysis}><${Icon} name="chevR" size=${18} /></button>
       </div>
     </div>
     ${now && html`<button class="tb-live hl-live" onClick=${() => openModal('subq', { tab: 'now' })} title="Watch the live analysis">
@@ -137,12 +135,17 @@ export function TitleBar({ topicName }) {
       <span class="hl-name">${now.question}</span>
       <span class="hl-stats"><b>${dur(now.elapsed + drift)}</b><b>${tok(tokens)} tokens</b><em>${phaseName(now.phase)}</em></span>
     </button>`}
-    <div class="tb-actions">
-      <button class=${`ta ta-live ${now ? 'is-live' : ''}`} onClick=${openSubQ} title="SubQ Savant: live analysis and every past report">
-        <span class=${`ps-dot ${now ? 'is-live' : ''}`}></span>SubQ${st?.line?.length ? html`<em>${st.line.length} waiting</em>` : ''}</button>
-      <button class="ta" onClick=${() => openModal('facts')}><${Icon} name="spark" size=${16} />Facts</button>
-    </div>
+    <button class="tb-facts" onClick=${() => openModal('facts')} title="Every stand-out fact SubQ has found">
+      <${Icon} name="star" size=${18} /><span><b>Stand-out facts</b>${nFacts ? html`<em>${nFacts} found by SubQ</em>` : ''}</span></button>
   </div>`;
+}
+
+let factCount = null;
+function useFactCount() {
+  const [n, setN] = useState(factCount);
+  const latest = useApp(s => s.publicStatus?.latest?.[0]?.id);
+  useEffect(() => { api('/public/facts').then(d => { factCount = d.standouts?.length || 0; setN(factCount); }, () => {}); }, [latest]);
+  return n;
 }
 
 const PHASE_NAMES = { queue: 'Waiting for its slot', sending: 'Sending the package', reading: 'Reading every county', reasoning: 'Reasoning',

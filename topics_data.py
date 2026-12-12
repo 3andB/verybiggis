@@ -210,6 +210,152 @@ def build_housing(counties, echo):
         c.data = {**c.data, "housingPressure": press.get(c.fips)}
 
 
+# ----------------------------------------------------------------------------- topic: energy
+ENERGY_PLANTS_FILE = Path(__file__).resolve().parent / "data" / "energy_plants.json"
+ENERGY_PATH = "/v1/energy/infrastructure"
+CLEAN = {"solar", "wind", "hydro", "geothermal", "nuclear", "battery", "storage", "pumped_storage", "hydrokinetic"}
+FOSSIL = {"natural_gas", "coal", "petroleum", "oil", "other_gas", "petroleum_coke"}
+OPERATING = {"operating", "standby"}
+PLANNED = {"planned", "under_construction", "permitted", "construction"}
+
+
+def _norm_county(name):
+    import re
+    n = (name or "").lower().replace("saint ", "st ").replace("st. ", "st ").replace("ste. ", "ste ")
+    n = re.sub(r"\b(county|parish|borough|census area|city and borough|municipality|municipio)\b", "", n)
+    return re.sub(r"[^a-z]", "", n)
+
+
+def _energy_rows(dataset, layer, echo):
+    """All U.S. rows of one dataset/layer, paged per state in parallel -> [row]."""
+    api = GeoAmCan()
+
+    def one(st):
+        return [r for r, _ in api.paginate(ENERGY_PATH, {"layer": layer, "dataset": dataset, "country": "US", "region": st,
+                                                          "include_geometry": "true"})]
+    out = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(one, st): st for st in STATES.values()}
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except GeoAmCanError as exc:
+                log.warning("energy %s %s %s: %s", dataset, layer, futs[fut], exc)
+    echo(f"  {dataset}/{layer}: {len(out):,} rows")
+    return out
+
+
+def _point(r):
+    g = r.get("geometry") or {}
+    if g.get("type") == "Point":
+        return g["coordinates"]
+    c = g.get("coordinates")
+    try:  # polygon footprint -> first vertex is close enough for county assignment
+        while isinstance(c[0][0], list):
+            c = c[0]
+        return c[0]
+    except (TypeError, IndexError, KeyError):
+        return None
+
+
+def build_energy(counties, echo):
+    import math
+    by_name = {}
+    for c in counties:
+        by_name[(c.fips[:2], _norm_county(c.name))] = c.fips
+    st_fips = {v: k for k, v in STATES.items()}
+    cents = [(c.fips, c.lat, c.lon) for c in counties if c.lat is not None]
+
+    def county_of(r):
+        if r.get("county_geoid"):
+            return str(r["county_geoid"]).zfill(5)
+        sf = st_fips.get(r.get("region"))
+        f = by_name.get((sf, _norm_county(r.get("county")))) if sf else None
+        if f:
+            return f
+        p = _point(r)
+        if not p:
+            return None
+        lon, lat = p[0], p[1]
+        best = min(((lat - la) ** 2 + ((lon - lo) * math.cos(math.radians(lat))) ** 2, f) for f, la, lo in cents
+                   if not sf or f.startswith(sf))
+        return best[1]
+
+    agg = {c.fips: {"op": 0.0, "clean": 0.0, "fossil": 0.0, "planned": 0.0, "retired": 0.0, "qn": 0, "qmw": 0.0,
+                    "wind": 0, "solar": 0.0} for c in counties}
+    plants, unmatched = {}, 0
+    from collections import Counter
+    techs = Counter()
+    for r in _energy_rows("eia-860m", "generators", echo):
+        f = county_of(r)
+        if f not in agg:
+            unmatched += 1
+            continue
+        mw = r.get("capacity_mw") or 0
+        t = set(r.get("technologies") or [])
+        techs.update(t)
+        status = r.get("status")
+        a = agg[f]
+        if status in OPERATING:
+            a["op"] += mw
+            if t & CLEAN:
+                a["clean"] += mw
+            elif t & FOSSIL:
+                a["fossil"] += mw
+        elif status in PLANNED:
+            a["planned"] += mw
+        elif status == "retired" and t & FOSSIL:
+            a["retired"] += mw
+        if status in OPERATING or status in PLANNED:
+            pid = r.get("plant_id") or r.get("native_id")
+            p = plants.setdefault(pid, {"name": r.get("name"), "fips": f, "mw": 0.0, "by": Counter(), "status": "planned",
+                                        "pt": _point(r), "ev": ["eia-860m", r.get("release_id"), "plants", pid]})
+            p["mw"] += mw
+            p["by"][sorted(t)[0] if t else "other"] += mw
+            if status in OPERATING:
+                p["status"] = "operating"
+    echo(f"  generators unmatched to a county: {unmatched:,}; technologies: {dict(techs.most_common(14))}")
+    for r in _energy_rows("lbnl-interconnection-queues", "proposed_projects", echo):
+        f = county_of(r)
+        if f in agg and r.get("status") == "active":
+            agg[f]["qn"] += 1
+            agg[f]["qmw"] += r.get("capacity_mw") or 0
+    for r in _energy_rows("usgs-wind-turbines", "wind_turbines", echo):
+        f = county_of(r)
+        if f in agg:
+            agg[f]["wind"] += 1
+    for r in _energy_rows("usgs-solar-arrays", "solar_arrays", echo):
+        f = county_of(r)
+        if f in agg:
+            agg[f]["solar"] += r.get("capacity_mw") or 0
+
+    for c in counties:
+        a, pop = agg[c.fips], c.data.get("population") or 0
+        per = (lambda v: round(v / pop * 1000, 3) if pop else None)
+        c.data = {**c.data,
+                  "energyCap": round(a["op"], 1), "energyPer1k": per(a["op"]),
+                  "cleanShare": round(100 * a["clean"] / a["op"], 1) if a["op"] >= 1 else None,
+                  "fossilMW": round(a["fossil"], 1), "plannedMW": round(a["planned"], 1), "plannedPer1k": per(a["planned"]),
+                  "retiredMW": round(a["retired"], 1), "queueN": a["qn"], "queueMW": round(a["qmw"], 1),
+                  "queuePer1k": per(a["qmw"]), "windTurbines": a["wind"], "solarMW": round(a["solar"], 1)}
+    comp = composite(counties, [("cleanShare", .35, True), ("queuePer1k", .25, True),
+                                ("plannedPer1k", .20, True), ("retiredMW", .20, True)])
+    for c in counties:  # nothing operating, planned or queued: no transition to score
+        idle = not (c.data["energyCap"] or c.data["plannedMW"] or c.data["queueMW"])
+        c.data = {**c.data, "energyTransition": None if idle else comp.get(c.fips)}
+
+    out = []
+    for pid, p in plants.items():
+        if p["mw"] < 1 or not p["pt"]:
+            continue
+        out.append({"id": str(pid), "n": p["name"], "f": p["fips"], "t": p["by"].most_common(1)[0][0], "mw": round(p["mw"], 1),
+                    "s": p["status"], "p": [round(p["pt"][0], 4), round(p["pt"][1], 4)], "ev": p["ev"]})
+    out.sort(key=lambda x: -x["mw"])
+    ENERGY_PLANTS_FILE.write_text(json.dumps({"built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                              "plants": out}, separators=(",", ":")))
+    echo(f"  plants >=1 MW saved: {len(out):,}")
+
+
 TOPICS = {
     "economy": {"build": build_economy, "requires": [],
                 "columns": ["econDistress", "unemployment", "jobGrowth", "income", "pc_income", "poverty_acs",
@@ -225,6 +371,13 @@ TOPICS = {
                             "fhfa-hpi": "FHFA annual county house price index (base 2000)",
                             "permits": "Census Building Permits Survey, units authorized (latest year)",
                             }},
+    "energy": {"build": build_energy, "requires": [],
+               "columns": ["energyTransition", "cleanShare", "energyCap", "energyPer1k", "fossilMW", "plannedMW",
+                           "retiredMW", "queueN", "queueMW", "windTurbines", "solarMW"],
+               "sources": {"eia-860m": "EIA-860M monthly generator inventory, October 2026 preliminary (release 450)",
+                           "lbnl-interconnection-queues": "LBNL interconnection queue requests through 2025-12-31 (release 453)",
+                           "usgs-wind-turbines": "USGS U.S. Wind Turbine Database, 2026-09-28 (release 452)",
+                           "usgs-solar-arrays": "USGS large-scale solar array footprints, 2026-04-14 (release 456)"}},
 }
 
 FORMULAS = {
@@ -243,6 +396,14 @@ FORMULAS = {
     "homeValue": "ACS 2020-2024 median value of owner-occupied homes (B25077), dollars.",
     "hpiGrowth5": "FHFA county house price index, change over the latest five years (%).",
     "permitsPer1k": "Census Building Permits Survey housing units authorized in the latest year per 1,000 residents.",
+    "energyTransition": "Energy transition index 0-100 (verybiggis composite): national percentile ranks, weighted 35% "
+                        "clean share of operating capacity (solar, wind, hydro, geothermal, nuclear, storage; EIA-860M), "
+                        "25% active interconnection-queue MW per 1,000 residents (LBNL), 20% planned new capacity per "
+                        "1,000 residents (EIA-860M planned units), 20% retired fossil capacity (EIA-860M). Higher = "
+                        "faster transition.",
+    "cleanShare": "Share of operating generating capacity (MW) from solar, wind, hydro, geothermal, nuclear and storage (EIA-860M).",
+    "energyPer1k": "Operating generating capacity (MW) per 1,000 residents (EIA-860M, ACS population).",
+    "queueMW": "MW requested by active interconnection-queue projects in the county (LBNL, through 2025).",
 }
 
 
