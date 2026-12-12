@@ -209,6 +209,12 @@ def _metric_for(question):
     return "shortage"
 
 
+def result_topics(metric, rel=None, standouts=()):
+    """Topics an answer touches, primary first (drives the sidebar highlight)."""
+    ids = [metric] + ([rel["x"], rel["y"]] if rel else []) + [st["metric"] for st in standouts or []]
+    return list(dict.fromkeys(LAYER_METRICS.get(m, {}).get("topic", "healthcare") for m in ids))
+
+
 def _validate(raw, pkg, question, usage, model, latency_s):
     known = pkg["fips"]
 
@@ -281,6 +287,7 @@ def _validate(raw, pkg, question, usage, model, latency_s):
         "needs": (raw.get("needs") or [])[:6], "further": (raw.get("further") or [])[:4],
         "scenario": False, "evidence": used or list(DATASETS.values())[:3], "flagged": flagged,
         "simulated": False, "context": context, "relationship": rel, "standouts": standouts,
+        "topics": result_topics(metric, rel, standouts),
         "transparency": {
             "datasets": used or list(DATASETS.values()),
             "areas": (f"{sec.get('counties', {}).get('rows', 0):,} counties"
@@ -779,6 +786,16 @@ def _facts(snap_id):
         f"{worst[2].get('drive', 0):.0f} miles in a straight line.",
         f"{len(hpsa):,} counties are designated whole-county primary-care shortage areas by HRSA.",
     ]
+    unemp = [x for x in d if x[2].get("unemployment") is not None and pop(x[2]) >= 10000]
+    if unemp:
+        u = max(unemp, key=lambda x: x[2]["unemployment"])
+        facts.append(f"Among counties with 10,000+ residents, {u[0]}, {u[1]} has the highest unemployment rate: "
+                     f"{u[2]['unemployment']:g}% ({u[2].get('unemployment_year') or 'latest year'}, BLS).")
+    hp = [x for x in d if x[2].get("hpiGrowth5") is not None]
+    if hp:
+        doubled = [x for x in hp if x[2]["hpiGrowth5"] >= 60]
+        facts.append(f"Home prices rose 60% or more in five years in {len(doubled):,} of {len(hp):,} counties "
+                     f"FHFA tracks.")
     _facts_cache.clear()
     _facts_cache[snap_id] = facts
     return facts
@@ -823,12 +840,62 @@ def public_status():
     return resp
 
 
+def _history_row(r):
+    res = r.result or {}
+    ctx = res.get("context") or {}
+    return {"id": r.id, "question": r.question, "title": res.get("title"), "finished": r.finished_at.isoformat(),
+            "prompt_tokens": r.prompt_tokens, "completion_tokens": ctx.get("completion_tokens"),
+            "reasoning_tokens": ctx.get("reasoning_tokens"), "latency_s": round((r.latency_ms or 0) / 1000),
+            "topics": res.get("topics") or result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")),
+            "flagged": len(res.get("flagged") or []), "standouts": len(res.get("standouts") or []),
+            "relationship": bool(res.get("relationship"))}
+
+
+def _done_query():
+    return ResearchRequest.query.filter(ResearchRequest.status == "done", ResearchRequest.result.isnot(None),
+                                        ResearchRequest.context_chars.isnot(None))
+
+
+@bp.get("/public/results")
+def public_results():
+    """Paginated history of public analyses, newest first. Public by design; no private fields."""
+    limit = max(1, min(request.args.get("limit", 20, type=int), 50))
+    q = _done_query()
+    before = request.args.get("before", type=int)
+    if before:
+        q = q.filter(ResearchRequest.id < before)
+    rows = q.order_by(ResearchRequest.id.desc()).limit(limit + 1).all()
+    return jsonify(items=[_history_row(r) for r in rows[:limit]],
+                   next_before=rows[limit - 1].id if len(rows) > limit else None)
+
+
+@bp.get("/public/facts")
+def public_facts():
+    """Stand-out facts pooled from recent public analyses, plus data facts from the snapshot."""
+    out, seen = [], set()
+    for r in _done_query().order_by(ResearchRequest.id.desc()).limit(30):
+        for st in (r.result or {}).get("standouts") or []:
+            key = (st.get("title") or "").strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                out.append({**{k: st.get(k) for k in ("title", "fact", "why", "fips", "metric")},
+                            "topic": LAYER_METRICS.get(st.get("metric"), {}).get("topic", "healthcare"),
+                            "analysis": {"id": r.id, "title": (r.result or {}).get("title"), "question": r.question}})
+    snap = latest_snapshot()
+    resp = jsonify(standouts=out[:60], data=_facts(snap.id) if snap else [])
+    resp.headers["Cache-Control"] = "public, max-age=30"
+    return resp
+
+
 @bp.get("/public/results/<int:rid>")
 def public_result(rid):
     row = db.session.get(ResearchRequest, rid)
     if not row or row.status != "done" or not row.result:
         return jsonify(error="Not found"), 404
-    return jsonify(row.result)
+    res = dict(row.result)
+    res.setdefault("topics", result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")))
+    res["job_id"] = row.id
+    return jsonify(res)
 
 
 @bp.get("/research/job/<int:rid>")

@@ -1,8 +1,8 @@
 // Intelligence workspace: sidebar · interactive map · Ask verybiggis panel.
 import { html, useEffect, useMemo, useRef, useState } from '../lib/preact.js';
-import { useApp, app, toast } from '../state/store.js';
+import { useApp, app, toast, openModal } from '../state/store.js';
 import { useServices } from '../state/services.js';
-import { mapApi, selectCommunity, clearHighlights, fitFips } from '../state/actions.js';
+import { mapApi, selectCommunity, clearHighlights, fitFips, pauseStory, animateReveal } from '../state/actions.js';
 import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
 import { initials } from '../components/ui/chrome.js';
@@ -11,7 +11,9 @@ import { countyLayer, outlineLayer, terrainLayer, heatLayer, facilityLayer, driv
 import { NavControls, LevelSwitch, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
-import { PublicStage } from '../components/research/PublicStage.js';
+import { PublicStage, AnalysisHeadline, useTick } from '../components/research/PublicStage.js';
+import { RAMPS } from '../data/topics.js';
+import { ramp } from '../lib/util.js';
 import { CONFIG } from '../services/config.js';
 import { CommunityProfile } from '../components/profile/CommunityProfile.js';
 import { TOPICS, METRICS, topicById } from '../data/topics.js';
@@ -36,7 +38,9 @@ export function Workspace() {
 
   // Topic → default metric
   useEffect(() => {
-    if (!topic.metrics.includes(app.get().metric)) app.set({ metric: topic.metrics[0] });
+    // Keep the layer a replay or result put on the map; otherwise use the topic's headline layer.
+    const a = app.get();
+    if (!topic.metrics.includes(a.metric) && !a.story && !a.highlights.length) app.set({ metric: topic.metrics[0], bivar: null });
   }, [s.topic]);
 
   const selectedC = s.selected ? model.byFips.get(s.selected) : null;
@@ -44,7 +48,7 @@ export function Workspace() {
     const out = [];
     if (s.layers.terrain) out.push(terrainLayer({ geo: geo.geo, model }));
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
-    if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.05, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.05, 2 ** (3.8 - cam.zoom))) }));
     if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
     if (s.layers.drivetime && selectedC) out.push(drivetimeLayer({ county: selectedC }));
     if (s.layers.facilities) out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
@@ -57,7 +61,7 @@ export function Workspace() {
     if (cc) labels.push({ position: [cc.lon, cc.lat, 4000], text: `${cc.name}, ${cc.st}`, offset: [0, -26] });
     if (labels.length) out.push(labelLayer({ items: labels, size: 14 }));
     return out;
-  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, cam.zoom]);
+  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, cam.zoom]);
 
   const onClick = info => {
     if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
@@ -119,7 +123,7 @@ export function Workspace() {
     <aside class="ws-side" aria-label="Workspace navigation">
       <a class="ws-brand" href="#home" aria-label="verybiggis home"><${Logo} size=${30} withName=${!s.sidebarCollapsed} /></a>
       <nav class="ws-nav">
-        ${NAV.map(n => html`${n.sep && html`<hr />`}<a href=${n.href} class=${s.topic === n.id ? 'is-on' : ''} aria-current=${s.topic === n.id ? 'page' : undefined} title=${n.label}>
+        ${NAV.map(n => html`${n.sep && html`<hr />`}<a href=${n.href} class=${s.topic === n.id ? 'is-on' : s.storyTopics.includes(n.id) ? 'is-also' : ''} aria-current=${s.topic === n.id ? 'page' : undefined} title=${s.storyTopics.includes(n.id) && s.topic !== n.id ? `${n.label} · also part of the analysis on the map` : n.label}>
           <${Icon} name=${n.icon} size=${21} /><span>${n.label}</span></a>`)}
       </nav>
       <div class="ws-side-foot">
@@ -133,27 +137,22 @@ export function Workspace() {
       </div>
     </aside>
 
-    <main class="ws-map" id="main" tabindex="-1">
+    <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') pauseStory(); }} onWheel=${e => { if (e.target.tagName === 'CANVAS') pauseStory(); }}>
       <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} onClick=${onClick} getTooltip=${getTooltip}
         onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); }}
         onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4; setCam(c => (c.bearing === m.getBearing() && c.pitch === m.getPitch() && c.zoom === z ? c : { bearing: m.getBearing(), pitch: m.getPitch(), zoom: z })); }} />
 
       <div class="ws-topbar">
         <a class="ws-mobile-home" href="#home" aria-label="verybiggis home"><${Logo} size=${28} withName=${false} /></a>
-        <div class="ws-title">
-          <p>${topic.name}</p>
-          <label class="sr-only" for="metric-pick">Indicator</label>
-          <select id="metric-pick" class="metric-select" value=${s.metric} onChange=${e => app.set({ metric: e.currentTarget.value })}>
-            ${[...new Set([...topic.metrics, s.metric])].map(m => html`<option value=${m} selected=${m === s.metric}>${METRICS[m].label}</option>`)}
-          </select>
-        </div>
+        <${LayerChips} topic=${topic} metric=${s.metric} bivar=${s.bivar} />
         <${GeoSearch} service=${geo} onPick=${onPick} />
         <${LevelSwitch} level=${s.level} onChange=${setLevel} canDrill=${!!s.selected} />
-        <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)}><${Icon} name="layers" size=${17} /><span>Layers</span></button>
+        <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)} title="Map overlays: facilities, terrain, boundaries"><${Icon} name="layers" size=${17} /><span>Overlays</span></button>
+        <${TopActions} />
       </div>
+      ${CONFIG.research === 'live' && html`<${AnalysisHeadline} />`}
 
       <div class="ws-left-stack">
-      ${CONFIG.research === 'live' && s.topic === 'healthcare' && html`<${IntroCard} />`}
       ${CONFIG.research === 'live' && html`<${PublicStage} />`}
       ${s.highlightLabel && html`<div class=${`hl-banner float-panel ${s.highlightQuestion ? 'has-q' : ''}`}><span class="dot-warm"></span>
         <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
@@ -164,8 +163,8 @@ export function Workspace() {
       </div>
       ${s.comparePick && html`<div class="hl-banner float-panel is-pick"><${Icon} name="columns" size=${16} /><span>Click a second community to compare</span><button class="text-link small" onClick=${() => app.set({ comparePick: false })}>Cancel</button></div>`}
 
-      ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[...new Set([...topic.metrics, 'density', 'share65', 'poverty', 'shortage'])]}
-        onMetric=${m => app.set({ metric: m, bivar: null })} onClose=${() => setLayerOpen(false)}
+      ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[]}
+        onMetric=${m => { app.set({ metric: m, bivar: null }); animateReveal(); }} onClose=${() => setLayerOpen(false)}
         onToggle=${(id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain' && v) api?.setPitch(60); }} />`}
 
       <div class="ws-right-tools">
@@ -196,22 +195,41 @@ export function Workspace() {
   </div>`;
 }
 
-// One-time "what am I looking at?" card for the healthcare map.
-function IntroCard() {
-  const [open, setOpen] = useState(() => localStorage.getItem('vbg.intro') !== 'seen');
-  if (!open) return null;
-  const close = () => { localStorage.setItem('vbg.intro', 'seen'); setOpen(false); };
-  return html`<section class="intro-card float-panel" aria-label="What am I looking at?">
-    <h3>What am I looking at?</h3>
-    <p><strong>The map</strong> colours every U.S. county by the indicator you pick. The default, the <strong>Healthcare access gap</strong>,
-      scores how hard it is to reach care (0–100, higher = harder): too few primary-care doctors, distance to the nearest emergency
-      department, uninsured share, social vulnerability and federal shortage-area status, blended and ranked against every county.
-      Tap the <strong>i</strong> on the legend for any indicator’s definition and sources.</p>
-    <p><strong>Public analysis.</strong> Big questions go to SubQ Savant, which reads the whole national package — every county,
-      hospital, health center, nursing home and census tract, about 2.8 million tokens — in a single pass. One runs at a time, and
-      everyone sees the question, its progress and the results on the map.</p>
-    <p><strong>Your chat is private.</strong> Ask anything; quick answers come right back, and it will help you shape a question while SubQ is busy.</p>
-    <p><strong>The timeline</strong> (▶ at the bottom) plays population and 65+ share from 2010 to 2030; years after 2025 are a simple trend projection.</p>
-    <button class="btn btn-primary btn-sm" onClick=${close}>Got it</button>
-  </section>`;
+// Layer chips: the topic's indicators as buttons; switching animates the map in. "Compare two" opens an X × Y picker.
+function LayerChips({ topic, metric, bivar }) {
+  const [pick, setPick] = useState(false);
+  const all = Object.keys(METRICS).filter(m => METRICS[m].real);
+  const [x, setX] = useState(bivar?.x || metric);
+  const [y, setY] = useState(bivar?.y || all.find(m => m !== metric) || metric);
+  const list = [...new Set([...topic.metrics, metric])].filter(m => METRICS[m]);
+  const choose = m => { pauseStory(); app.set({ metric: m, bivar: null }); animateReveal(); };
+  const swatch = m => { const r = RAMPS[METRICS[m].ramp]; return r ? `background:linear-gradient(90deg, rgb(${ramp(r, 0.05).join(',')}), rgb(${ramp(r, 0.5).join(',')}), rgb(${ramp(r, 0.95).join(',')}))` : ''; };
+  return html`<div class="layer-chips" role="group" aria-label=${`${topic.name} map layers`}>
+    <span class="lc-topic">${topic.name}</span>
+    ${list.map(m => html`<button class=${`lc ${m === metric && !bivar ? 'is-on' : ''}`} aria-pressed=${String(m === metric && !bivar)}
+      title=${METRICS[m].about || METRICS[m].label} onClick=${() => choose(m)}><i style=${swatch(m)}></i>${METRICS[m].short || METRICS[m].label}</button>`)}
+    ${all.length > 1 && html`<button class=${`lc lc-compare ${bivar ? 'is-on' : ''}`} aria-expanded=${String(pick)} onClick=${() => setPick(!pick)}>
+      <i class="lc-bivar"></i>${bivar ? `${METRICS[bivar.x]?.short} × ${METRICS[bivar.y]?.short}` : 'Compare two'}</button>`}
+    ${pick && html`<div class="lc-pop float-panel">
+      <p>Colour every county by two indicators at once.</p>
+      <label>Across <select value=${x} onChange=${e => setX(e.currentTarget.value)}>${all.map(m => html`<option value=${m} selected=${m === x}>${METRICS[m].label}</option>`)}</select></label>
+      <label>Up <select value=${y} onChange=${e => setY(e.currentTarget.value)}>${all.map(m => html`<option value=${m} selected=${m === y}>${METRICS[m].label}</option>`)}</select></label>
+      <button class="btn btn-primary btn-sm" disabled=${x === y} onClick=${() => { pauseStory(); app.set({ metric: x, bivar: { x, y } }); animateReveal(); setPick(false); }}>Show both</button>
+    </div>`}
+  </div>`;
+}
+
+// Live / Analyses / Facts: the doors into the SubQ pop-ups.
+function TopActions() {
+  useTick();
+  const st = useApp(x => x.publicStatus);
+  const now = st?.now?.[0];
+  const waiting = st?.line?.length || 0;
+  return html`<div class="top-actions">
+    <button class=${`ta ta-live ${now ? 'is-live' : ''}`} onClick=${() => openModal('subq', { tab: 'now' })}
+      title=${now ? `SubQ is analysing: ${now.question}` : 'What SubQ reads for every question'}>
+      <span class=${`ps-dot ${now ? 'is-live' : ''}`}></span>${now ? 'Live' : 'SubQ'}${waiting > 0 ? html`<em>${waiting} waiting</em>` : ''}</button>
+    <button class="ta" onClick=${() => openModal('subq', { tab: 'past' })}><${Icon} name="clock" size=${16} />Analyses</button>
+    <button class="ta" onClick=${() => openModal('facts')}><${Icon} name="spark" size=${16} />Facts</button>
+  </div>`;
 }

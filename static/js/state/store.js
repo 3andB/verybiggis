@@ -34,6 +34,10 @@ export const app = createStore({
   highlightQuestion: null, // the question whose answer is on the map
   bivar: null, // {x, y}: two indicators on one map
   highlightNote: null, // {fact, why} for a clicked stand-out fact
+  story: null, // analysis replay {resp, scenes, i, playing, auto}
+  storyTopics: [], // topics the result on the map touches (sidebar highlight)
+  reveal: 1, // 0..1 animated fill-in of the county layer
+  publicStatus: null, // last /api/public/status (shared by the strip, top bar and pop-up)
   panelOpen: true,
   panelTab: 'ask',         // 'ask' | 'profile'
   sidebarCollapsed: false,

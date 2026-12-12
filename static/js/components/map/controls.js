@@ -39,14 +39,14 @@ export const LAYER_DEFS = [
 
 export function LayerPanel({ layers, onToggle, metric, metrics, onMetric, onClose }) {
   return html`<div class="layer-panel float-panel" role="dialog" aria-label="Map layers">
-    <header><h3>Map layers</h3><${IconButton} icon="x" label="Close layers" onClick=${onClose} /></header>
-    <p class="panel-sub">Indicator</p>
+    <header><h3>Map overlays</h3><${IconButton} icon="x" label="Close overlays" onClick=${onClose} /></header>
+    ${metrics.length > 0 && html`<p class="panel-sub">Indicator</p>`}
     <div class="metric-list">
       ${metrics.map(m => html`<button class=${`metric-opt ${m === metric ? 'is-on' : ''}`} aria-pressed=${String(m === metric)} onClick=${() => onMetric(m)}>
         <i style=${`background:linear-gradient(90deg,${RAMPS[METRICS[m].ramp].map(rgb).join(',')})`}></i>${METRICS[m].label}
         ${METRICS[m].about && html`<small class="metric-about">${METRICS[m].about}</small>`}</button>`)}
     </div>
-    <p class="panel-sub">Layers</p>
+    <p class="panel-sub">Overlays</p>
     ${LAYER_DEFS.map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
     <p class="panel-foot">Drive-time areas appear around a selected community. Terrain relief is an illustrative elevation model.</p>
   </div>`;

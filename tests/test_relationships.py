@@ -60,3 +60,29 @@ def test_standouts_cleaned_and_capped():
     s = out["standouts"]
     assert len(s) == 5 and all(x["fips"] for x in s)
     assert s[1]["fips"] == ["28001"] and s[1]["metric"] == out["metric"]  # unknown metric falls back
+
+
+def test_result_topics_primary_first_and_deduped():
+    from research import result_topics
+    assert result_topics("shortage") == ["healthcare"]
+    assert result_topics("econDistress", {"x": "econDistress", "y": "shortage"},
+                         [{"metric": "housingBurden"}, {"metric": "drive"}]) == ["economy", "healthcare", "housing"]
+    out = _validate(raw(metric="income"), pkg(), "q", {}, "m", 1)
+    assert out["topics"] == ["economy"]
+
+
+def test_history_and_facts_have_no_private_fields():
+    from app import app
+    with app.test_client() as c:
+        h = c.get("/api/public/results?limit=2").get_json()
+        assert "items" in h and len(h["items"]) <= 2
+        for it in h["items"]:
+            assert "ip_hash" not in it and "topics" in it
+        if h["next_before"]:
+            more = c.get(f"/api/public/results?limit=2&before={h['next_before']}").get_json()["items"]
+            assert all(m["id"] < h["next_before"] for m in more)
+        f = c.get("/api/public/facts").get_json()
+        assert set(f) == {"standouts", "data"}
+        for st in f["standouts"]:
+            assert set(st) == {"title", "fact", "why", "fips", "metric", "topic", "analysis"}
+            assert set(st["analysis"]) == {"id", "title", "question"}

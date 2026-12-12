@@ -152,3 +152,18 @@ median household income).
 - The answer schema's `relationship` block (applies, x_metric, y_metric, rho, summary, both_need, x_only, y_only,
   peers) drives a two-indicator (3×3 bivariate) map, a county scatter chart and a causation caveat.
 - Prompts require associations and peer comparisons, never causal claims.
+
+## Replays, headline and SubQ pop-ups
+
+- `static/js/state/story.js` turns any result into scenes (question → relationship → findings → stand-out facts →
+  timeline → "your turn"); `actions.js` plays them (`playStory`, pause/step/stop), animates each layer in with a
+  reveal sweep (`reveal` 0→1 in the county layer) and keeps the sidebar topic in sync (`setTopicQuiet`,
+  `storyTopics` → `.is-on` / `.is-also`). Any touch on the map or a chat send pauses a replay.
+- First visit to the map (`localStorage vbg.seenStory` unset) auto-plays the latest public analysis.
+- The headline across the map reads **Live analysis: …** while SubQ runs and **Current analysis: …** for what is on
+  the map. The left strip narrates replays, or shows a live ticker / the latest result.
+- Top bar: layer chips (switching animates), "Compare two" (bivariate picker), Live / Analyses / Facts.
+- Pop-ups: `openModal('subq', {tab:'now'|'past', id})` (live view + full report per analysis: tokens sent by section,
+  datasets, reasoning/answer tokens, findings, stand-out facts, replay) and `openModal('facts')`.
+- Endpoints: `GET /api/public/results?before=&limit=` (history), `GET /api/public/facts` (pooled stand-out facts +
+  data facts), and `/api/public/results/<id>` now carries `topics` and `job_id`.

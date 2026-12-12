@@ -15,7 +15,7 @@ export function metricColor(model, metric, year) {
   };
 }
 
-export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, id = 'counties', elevationScale = 1 }) {
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1 }) {
   const color = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
@@ -25,6 +25,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
       const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
       const col = color(c);
       if (f.id === selected) return [242, 176, 69, 255];
+      if (reveal < 1 && normalized(model, c, bivar ? bivar.x : metric, year) > reveal) return [24, 30, 42, 110]; // not yet revealed
       if (f.id === compare) return [95, 220, 211, 255];
       if (hl && !hl.has(f.id)) return [col[0] * 0.45, col[1] * 0.45, col[2] * 0.5, dimOthers ? 120 : 170];
       return col;
@@ -37,7 +38,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     elevationScale,
     material: { ambient: 0.55, diffuse: 0.6, shininess: 24, specularColor: [80, 110, 120] },
     transitions: T,
-    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y], getElevation: [metric, year, highlights] },
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal], getElevation: [metric, year, highlights] },
   });
 }
 

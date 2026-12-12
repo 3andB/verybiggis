@@ -5,6 +5,7 @@ import { useServices } from '../../state/services.js';
 import { Modal, Button } from '../ui/controls.js';
 import { TransparencyPanel, ContextComparison } from './Transparency.js';
 import { CompareView } from '../profile/CommunityProfile.js';
+import { SubQShowcase, FactsView } from './SubQShowcase.js';
 import { reportMarkdown } from '../../state/actions.js';
 import { copyText } from '../../lib/util.js';
 
@@ -39,6 +40,12 @@ export function ModalHost() {
       <${CopyBlock} text=${text} label="Summary and link" />
     </${Modal}>`;
   }
+  if (kind === 'subq') return html`<${Modal} title="SubQ Savant · public analyses" onClose=${closeModal} xl>
+    <${SubQShowcase} tab=${data?.tab} id=${data?.id} />
+  </${Modal}>`;
+  if (kind === 'facts') return html`<${Modal} title="Stand-out facts" onClose=${closeModal} xl>
+    <${FactsView} />
+  </${Modal}>`;
   if (kind === 'compare') return html`<${Modal} title="Compare communities" onClose=${closeModal} wide>
     <${CompareView} a=${data.a} b=${data.b} />
   </${Modal}>`;

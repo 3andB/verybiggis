@@ -6,7 +6,7 @@ import { BarRows } from '../charts/charts.js';
 import { ScatterChart } from './ScatterChart.js';
 import { METRICS } from '../../data/topics.js';
 import { openModal } from '../../state/store.js';
-import { showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
+import { playStory, showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
 
 export function ResponseView({ r, onAsk }) {
   const [activeFinding, setActive] = useState(null);
@@ -99,6 +99,7 @@ export function ResponseView({ r, onAsk }) {
     </section>
 
     <div class="resp-actions" role="group" aria-label="Research actions">
+      ${!r.simulated && html`<button class="act act-primary" onClick=${() => playStory(r)}><${Icon} name="play" size=${17} />Replay on map</button>`}
       <button class="act" onClick=${() => showFindings(r)}><${Icon} name="pin" size=${17} />Show findings on map</button>
       <button class="act" onClick=${compare}><${Icon} name="columns" size=${17} />Compare communities</button>
       <button class="act" onClick=${() => openModal('evidence', r)}><${Icon} name="database" size=${17} />Explore evidence</button>

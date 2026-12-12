@@ -5,7 +5,7 @@ import { useServices } from '../../state/services.js';
 import { Icon, PoweredBy } from '../ui/Icon.js';
 import { ResearchProgress } from './ResearchProgress.js';
 import { ResponseView } from './ResponseView.js';
-import { showFindings } from '../../state/actions.js';
+import { showFindings, pauseStory } from '../../state/actions.js';
 import { topicById } from '../../data/topics.js';
 import { SUGGESTIONS } from '../../pages/Home.js';
 import { CONFIG } from '../../services/config.js';
@@ -54,6 +54,7 @@ export function useAsk() {
     const id = 'q' + Date.now().toString(36);
     // Live mode starts with stage null: a quick "thinking" state while the chat router decides.
     app.set(s => ({ conversation: [...s.conversation, { id, question, status: 'running', stage: CONFIG.research === 'live' ? null : 0, flagged: [] }], panelOpen: true, panelTab: 'ask' }));
+    pauseStory();
     await runTurn(id, cb => subq.ask(question, { ...opts, ...cb }));
   };
 }

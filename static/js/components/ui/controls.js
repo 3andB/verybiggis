@@ -63,7 +63,7 @@ export function DemoNote({ children, class: cls = '' }) {
   return html`<p class=${`demo-note ${cls}`}><${Icon} name="info" size=${15} /> <span>${children || DEMO_NOTICE}</span></p>`;
 }
 
-export function Modal({ title, onClose, children, wide, footer }) {
+export function Modal({ title, onClose, children, wide, xl, footer }) {
   const ref = useRef();
   useEffect(() => {
     const prev = document.activeElement;
@@ -73,7 +73,7 @@ export function Modal({ title, onClose, children, wide, footer }) {
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.(); };
   }, []);
   return html`<div class="modal-scrim" onClick=${e => e.target === e.currentTarget && onClose()}>
-    <div class=${`modal ${wide ? 'is-wide' : ''}`} role="dialog" aria-modal="true" aria-label=${title} ref=${ref}>
+    <div class=${`modal ${wide ? 'is-wide' : ''} ${xl ? 'is-xl' : ''}`} role="dialog" aria-modal="true" aria-label=${title} ref=${ref}>
       <header class="modal-head"><h2>${title}</h2><${IconButton} icon="x" label="Close" onClick=${onClose} /></header>
       <div class="modal-body thin-scroll">${children}</div>
       ${footer && html`<footer class="modal-foot">${footer}</footer>`}
