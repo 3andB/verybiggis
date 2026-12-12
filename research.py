@@ -1,6 +1,7 @@
 """/api: live research (SSE), real healthcare map layers, facility points."""
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -242,6 +243,28 @@ def result_topics(metric, rel=None, standouts=()):
     return list(dict.fromkeys(LAYER_METRICS.get(m, {}).get("topic", "healthcare") for m in ids))
 
 
+STATE_FULL = dict(zip(
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(),
+    ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "District of Columbia",
+     "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine",
+     "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada",
+     "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
+     "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia",
+     "Washington", "West Virginia", "Wisconsin", "Wyoming"]))
+
+
+def _fips_from_text(text, known):
+    """Counties named in a fact ("Harris County, TX", "Harris County (Texas)"), when SubQ's FIPS list was unusable."""
+    low = text.lower()
+    words = set(re.findall(r"[a-z]+", low))
+    out = []
+    for f, label in known.items():
+        name, _, st = label.rpartition(", ")
+        if name and name.lower() in low and (st.lower() in words or STATE_FULL.get(st, "~").lower() in low):
+            out.append(f)
+    return out[:12]
+
+
 def _validate(raw, pkg, question, usage, model, latency_s):
     known = pkg["fips"]
 
@@ -273,7 +296,9 @@ def _validate(raw, pkg, question, usage, model, latency_s):
     used = [DATASETS[k] for k in dict.fromkeys(raw.get("datasets_used") or []) if k in DATASETS]
     standouts = []
     for st in raw.get("standouts") or []:
-        fips = clean(st.get("fips"), 12)
+        fips = clean(st.get("fips"), 12) or _fips_from_text(f"{st.get('title', '')} {st.get('fact', '')}", known)
+        if not fips:
+            logging.getLogger(__name__).warning("standout dropped (no usable county): %r", {k: st.get(k) for k in ("title", "fips", "metric")})
         if fips and st.get("fact"):
             m = st.get("metric") if st.get("metric") in LAYER_METRICS else metric
             standouts.append({"title": st.get("title") or "Stand-out", "fact": st["fact"], "why": st.get("why") or "",
