@@ -74,6 +74,30 @@ class GeoAmCan:
             )
         raise GeoAmCanError(f"{path}: retries exhausted")
 
+    def post(self, path, body, attempts=6):
+        url = path if path.startswith("http") else BASE_URL + path
+        for attempt in range(1, attempts + 1):
+            self._throttle()
+            try:
+                r = self.session.post(url, json=body, timeout=self.timeout)
+            except requests.RequestException as exc:
+                if attempt == attempts:
+                    raise GeoAmCanError(f"{path}: {exc}") from exc
+                time.sleep(min(30, 2 ** attempt))
+                continue
+            if r.status_code == 200:
+                return r.json()
+            try:
+                b = r.json()
+            except ValueError:
+                b = {}
+            err = b.get("error") or {}
+            if (r.status_code in (429, 500, 502, 503, 504) or err.get("retryable")) and attempt < attempts:
+                time.sleep(float(err.get("retry_after_seconds") or min(60, 2 ** attempt)))
+                continue
+            raise GeoAmCanError(f"{path} -> HTTP {r.status_code}: {err.get('message') or r.text[:200]} "
+                                f"(request_id {b.get('request_id')})")
+
     def paginate(self, path, params=None, limit=100):
         """Yield (row, page) for every row, following signed cursors until complete."""
         params = dict(params or {}, limit=limit)

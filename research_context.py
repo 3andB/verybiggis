@@ -89,6 +89,15 @@ COUNTY_COLS = [  # (header, data key)
     ("tri_lbs", "toxicLbs"), ("tri_lbs1k", "toxicLbsPer1k"), ("tri_fac", "triFacilities"), ("pfas_fac", "pfasFacilities"),
     ("npl", "superfundNPL"), ("sf_all", "superfundAll"), ("bf", "brownfields"), ("bf_ready", "brownfieldsReady"),
     ("env", "envBurden"),
+    # education
+    ("ba", "bachelorsPlus"), ("nohs", "noHSDiploma"), ("kidpov", "childPoverty"), ("k12", "publicSchools"),
+    ("colleges", "colleges"), ("edugap", "eduGap"),
+    # resilience
+    ("nri", "nriRisk"), ("eal_pc", "ealPerCap"), ("resl", "nriResilience"),
+    ("storm_n", "stormEvents5y"), ("storm_usd", "stormDamage5y"), ("storm_dead", "stormDeaths5y"), ("risk", "resilienceRisk"),
+    # investment
+    ("grants_pc", "investPerCap"), ("loans_pc", "fedLoansPerCap"), ("nmtc", "nmtcInvest"),
+    ("oz27", "ozTracts2027"), ("invgap", "investGap"),
 ]
 
 HOSPITAL_TYPES = {
@@ -123,13 +132,22 @@ main pollutant (AirData covers monitored counties only; blank = no monitor); tri
 tri_lbs1k=per 1,000 residents; tri_fac=TRI facilities; pfas_fac=TRI facilities reporting a PFAS chemical; npl=Superfund sites final or
 proposed on the National Priorities List; sf_all=all listed Superfund sites; bf=EPA ACRES brownfield properties; bf_ready=ready for reuse;
 env=verybiggis environmental burden index 0-100 (higher = heavier burden).
+Education: ba=% adults 25+ with a bachelor's or higher; nohs=% adults 25+ without a high-school diploma (ACS 2020-2024 B15003);
+kidpov=% children under 18 in poverty (ACS B17001); k12=NCES public K-12 schools 2024-25; colleges=NCES postsecondary campuses 2025-26;
+edugap=verybiggis education opportunity gap index 0-100 (higher = wider gap).
+Resilience: nri=FEMA National Risk Index score 0-100 (Dec 2025); eal_pc=NRI expected annual natural-hazard loss per resident $;
+resl=NRI community resilience score 0-100 (higher = more resilient); storm_n/storm_usd/storm_dead=
+NOAA storm events, property+crop damage $ and deaths 2021-2025; risk=verybiggis climate & disaster risk index 0-100 (higher = more risk, less capacity).
+Investment: grants_pc=federal grant obligations FY2025 per resident by place of performance (USAspending; state agencies often report at the
+capital, inflating capital counties); loans_pc=federal loan face value FY2025 per resident; nmtc=New Markets Tax Credit
+investment $ 2003-2023; oz27=Opportunity Zone 2.0 tracts 2027-2036; invgap=verybiggis public investment gap index 0-100 (higher = high need, little investment).
 Blank = not reported or not yet built.
 hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
 nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
 contaminated_sites: every EPA Superfund site with a published location; kind npl=on or proposed for the NPL, sf=other listed site.
 power_plants: EIA plants >=1 MW; tech=main technology by MW; mw=nameplate MW; status=operating or planned.
 tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
-pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1.
+pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1 (2 decimals).
 """ + relationships.LEGEND
 
 
@@ -223,7 +241,8 @@ def _tract_text(tracts):
             out.append("@" + county)
             current = county
         out.append(",".join(_fmt(v) for v in (tract, d.get("E_TOTPOP"), rnd(d.get("EP_AGE65")), rnd(d.get("EP_POV150")),
-                                               rnd(d.get("EP_UNINSUR")), rnd(d.get("EP_NOVEH")), d.get("RPL_THEMES"))))
+                                               rnd(d.get("EP_UNINSUR")), rnd(d.get("EP_NOVEH")),
+                                               None if d.get("RPL_THEMES") is None else round(d["RPL_THEMES"], 2))))
     return "\n".join(out)
 
 
@@ -250,7 +269,7 @@ def get_package(snap: ContextSnapshot):
         if key in _cache:
             return _cache[key]
     sections = build_sections(snap.id)
-    head = "# verybiggis national community context package (healthcare, economy, housing, energy, environment)\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    head = "# verybiggis national community context package (healthcare, economy, housing, energy, environment, education, resilience, public investment)\n\n" + _methodology(snap) + "\n\n" + LEGEND
     cpt = chars_per_token()
     budget_chars = int(TOKEN_BUDGET * cpt)
     notes = []
@@ -260,7 +279,9 @@ def get_package(snap: ContextSnapshot):
     for drop in ("tracts", "contaminated_sites", "power_plants", "nursing_homes", "health_centers"):
         if total() <= budget_chars:
             break
-        sec = next(s for s in sections if s["key"] == drop)
+        sec = next((s for s in sections if s["key"] == drop), None)
+        if sec is None:
+            continue
         notes.append(f"{sec['label']} section omitted to stay within the {TOKEN_BUDGET:,}-token context budget.")
         sections.remove(sec)
     body = "\n\n".join(f"## {s['key']} ({s['rows']:,} rows)\n{s['text']}" for s in sections)

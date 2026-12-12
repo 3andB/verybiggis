@@ -295,6 +295,15 @@ export const seedRandom = hash01;
 // Real metrics have no modeled trend, so the time slider holds them flat.
 // Plain-language definitions of the real layers (sources: snapshot FORMULAS in health_context.py).
 export const ABOUT_REAL = {
+  eduGap: 'How far a county lags on education opportunity, 0–100 (higher = wider gap). It blends national rankings of five measures: ' +
+    'few adults with a bachelor\u2019s degree (30%), adults without a high-school diploma (20%), child poverty (25%), homes without ' +
+    'internet (15%) and no college campus in the county (10%). Sources: Census ACS 2020–2024, NCES, CDC SVI.',
+  resilienceRisk: 'How exposed a county is to natural disasters and how hard recovery would be, 0–100. It blends the FEMA National Risk ' +
+    'Index (30%), expected yearly disaster losses per resident (20%), a low FEMA community-resilience score (20%), NOAA storm damage ' +
+    'per resident in 2021–2025 (15%) and CDC social vulnerability (15%).',
+  investGap: 'Where need is high but public investment is thin, 0–100. Need: economic distress (25%), social vulnerability (15%) and the ' +
+    'healthcare access gap (15%). Investment: few federal grant dollars per resident in FY2025 (30%, USAspending) and little New Markets ' +
+    'Tax Credit investment per resident (15%). State agencies often report grants at the capital, so capital counties look well funded.',
   shortage: 'How hard it is to reach care, 0–100 (higher = harder). It ranks every U.S. county on five measures and blends them: ' +
     'too few primary-care doctors (30%), distance to the nearest hospital emergency department (25%), share of people without ' +
     'health insurance (15%), the CDC Social Vulnerability Index (15%), and a federal primary-care shortage-area designation (15%). ' +

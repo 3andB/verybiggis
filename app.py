@@ -96,7 +96,7 @@ def build_health_series():
 
 
 @app.cli.command("build-topic")
-@click.argument("name", type=click.Choice(["economy", "housing", "energy", "environment"]))
+@click.argument("name", type=click.Choice(["economy", "housing", "energy", "environment", "education", "resilience", "investment"]))
 def build_topic_cmd(name):
     """Attach a topic's real county indicators and composite to the latest snapshot."""
     from topics_data import build_topic

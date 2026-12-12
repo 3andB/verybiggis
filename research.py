@@ -82,6 +82,29 @@ LAYER_METRICS = {
                 "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
     "fossilMW": {"label": "Fossil power capacity", "short": "Fossil MW", "unit": "MW of coal, gas and oil",
                  "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
+    # Education
+    "eduGap": {"label": "Education opportunity gap", "short": "Edu gap", "unit": "index, 0–100 (higher = wider gap)",
+               "fmt": "int", "sense": "need", "ramp": "ember", "topic": "education"},
+    "bachelorsPlus": {"label": "Adults with a bachelor's degree", "short": "Bachelor's+", "unit": "% of adults 25+",
+                      "fmt": "pct", "sense": "good", "ramp": "tide", "topic": "education"},
+    "childPoverty": {"label": "Child poverty", "short": "Child poverty", "unit": "% of children under 18",
+                     "fmt": "pct", "sense": "need", "ramp": "ember", "topic": "education"},
+    "noHSDiploma": {"label": "Adults without a diploma", "short": "No diploma", "unit": "% of adults 25+",
+                    "fmt": "pct", "sense": "need", "ramp": "ember", "topic": "education"},
+    # Resilience
+    "resilienceRisk": {"label": "Climate & disaster risk", "short": "Risk", "unit": "index, 0–100 (higher = more risk, less capacity)",
+                       "fmt": "int", "sense": "need", "ramp": "ember", "topic": "resilience"},
+    "nriRisk": {"label": "FEMA natural hazard risk", "short": "FEMA risk", "unit": "National Risk Index score, 0–100",
+                "fmt": "int", "sense": "need", "ramp": "ember", "topic": "resilience"},
+    "ealPerCap": {"label": "Expected disaster losses", "short": "Loss / resident", "unit": "$ expected annual loss per resident",
+                  "fmt": "int", "sense": "need", "ramp": "ember", "log": True, "topic": "resilience"},
+    "stormDamage5y": {"label": "Storm damage 2021–2025", "short": "Storm $", "unit": "$ property + crop damage",
+                      "fmt": "int", "sense": "need", "ramp": "ember", "log": True, "topic": "resilience"},
+    # Investment
+    "investGap": {"label": "Public investment gap", "short": "Invest gap", "unit": "index, 0–100 (higher = high need, little investment)",
+                  "fmt": "int", "sense": "need", "ramp": "ember", "topic": "investment"},
+    "investPerCap": {"label": "Federal grants per resident", "short": "Grants / resident", "unit": "$ FY2025 (USAspending)",
+                     "fmt": "int", "sense": "good", "ramp": "tide", "log": True, "topic": "investment"},
     # Environment
     "envBurden": {"label": "Environmental burden", "short": "Burden", "unit": "index, 0–100 (higher = heavier burden)",
                   "fmt": "int", "sense": "need", "ramp": "ember", "topic": "environment"},
@@ -162,7 +185,9 @@ Rules:
   income -> income; housing costs or affordability -> housingPressure or housingBurden; home prices -> homeValue or
   hpiGrowth5; new construction -> permitsPer1k; energy transition, renewables or the grid -> energyTransition, cleanShare,
   queueMW, energyPer1k or fossilMW; pollution, toxic releases, Superfund, brownfields or air quality -> envBurden,
-  toxicLbsPer1k, superfundNPL, brownfields or unhealthyDays. Use density ONLY when the question is about where people live.
+  toxicLbsPer1k, superfundNPL, brownfields or unhealthyDays; schools, education, degrees or child poverty -> eduGap,
+  bachelorsPlus, noHSDiploma or childPoverty; disasters, climate risk, storms or hazards -> resilienceRisk, nriRisk,
+  ealPerCap or stormDamage5y; federal funding, grants or public investment -> investGap or investPerCap. Use density ONLY when the question is about where people live.
 - When a question connects topics (e.g. health and the economy), compare the indicators county by county and describe
   how they move together, using exact counts of counties in each combination. Describe associations, not causes:
   "counties with X also tend to have Y", never "X causes Y" or "improving X will raise Y".
@@ -224,6 +249,9 @@ _METRIC_WORDS = [("drive", r"\b(distance|far|miles|drive|travel|emergency|\ber\b
                  ("providers", r"\b(doctor|physician|clinician|provider|primary.care|pcp)"),
                  ("uninsured", r"\b(insur|uninsur|coverage)"), ("share65", r"\b(older|elder|senior|65|aging|ageing)"),
                  ("housingPressure", r"\b(housing|rent|afford|home price|homeless)"),
+                 ("eduGap", r"\b(school|educat|college|degree|student|literacy|child poverty)"),
+                 ("resilienceRisk", r"\b(disaster|hazard|storm|hurricane|flood|wildfire|climate|resilien|fema)"),
+                 ("investGap", r"\b(invest|grant|federal fund|funding|cdbg|cdfi|opportunity zone)"),
                  ("envBurden", r"\b(pollut|epa|toxic|superfund|brownfield|contamina|air quality|smog|environment)"),
                  ("energyTransition", r"\b(energy|power|solar|wind|grid|renewable|electric|coal|clean)"),
                  ("econDistress", r"\b(job|unemploy|econom|wage|left behind)"),
@@ -628,9 +656,10 @@ ROUTER_SCHEMA = {
 }
 
 ROUTER_PROMPT = """You are the conversational front desk of verybiggis, a geographic intelligence app about U.S.
-communities: healthcare access, the economy, housing, energy and environment (EPA pollution, Superfund, brownfields) (education, community resilience and public investment
-are coming soon and still use illustrative data). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
-token package with every county (health, economic, housing, energy and EPA environmental indicators), hospital, health-center
+communities: healthcare access, the economy, housing, energy, environment (EPA pollution, Superfund, brownfields), education
+(attainment, child poverty, schools), community resilience (FEMA National Risk Index, NOAA storm losses) and public
+investment (federal grants per resident, New Markets Tax Credits, Opportunity Zones). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
+token package with every county (health, economic, housing, energy, EPA environmental, education, disaster-risk and federal-investment indicators), hospital, health-center
 site, nursing home, power plant, Superfund site and census tract (data from GeoAmCan). You decide each turn.
 
 route = "chat" when you can answer well right now from what you are given: greetings, how the app works, what a

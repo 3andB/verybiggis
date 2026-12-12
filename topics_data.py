@@ -41,10 +41,14 @@ def read_state_exports(datasets, echo, topic):
             if not tsv.exists():
                 continue
             for r in csv.DictReader(tsv.open(), delimiter="\t"):
-                geo = r.get("geographic_resolution") or r.get("geo_type")
+                geo = r.get("geographic_resolution") or r.get("geo_type") or ("county" if r.get("county_geoid") else None)
                 if geo != "county":
                     continue
-                if "metrics" in r:
+                if "sector" in r and "distinct_source_sites" in r:  # nces-schools county counts
+                    metrics = {"sites": _num(r["distinct_source_sites"])}
+                    comp, period = r["sector"], r.get("period") or ""
+                    r["geoid"] = r.get("geoid") or r["county_geoid"]
+                elif "metrics" in r:
                     metrics = json.loads(r["metrics"] or "{}")
                     comp, period = r.get("component") or "", r.get("period") or ""
                 else:  # wide tables (e.g. fhfa-hpi): every non-key column is a metric
@@ -474,6 +478,149 @@ def build_environment(counties, echo):
     echo(f"  sites saved: {len(sites):,} superfund/brownfield + {len(top_tri):,} TRI facilities")
 
 
+# ----------------------------------------------------------------------------- topic: education
+KID_POOR = [f"B17001_{i:03d}" for i in (*range(4, 10), *range(18, 24))]
+KID_OK = [f"B17001_{i:03d}" for i in (*range(33, 39), *range(47, 53))]
+
+
+def build_education(counties, echo):
+    exp = read_state_exports(["acs", "nces-schools"], echo, "education")
+    for c in counties:
+        e = exp.get(c.fips, {})
+        acs, nces = e.get("acs"), e.get("nces-schools") or []
+        d = {}
+        adults = _get(acs, "B15003", "B15003_001")
+        if adults:
+            ba = [_get(acs, "B15003", f"B15003_{i:03d}") for i in (22, 23, 24, 25)]
+            hs = [_get(acs, "B15003", f"B15003_{i:03d}") for i in range(2, 17)]
+            d["bachelorsPlus"] = _ratio(sum(ba), adults) if None not in ba else None
+            d["noHSDiploma"] = _ratio(sum(hs), adults) if None not in hs else None
+        poor = [_get(acs, "B17001", k) for k in KID_POOR]
+        ok = [_get(acs, "B17001", k) for k in KID_OK]
+        if None not in poor and None not in ok and sum(poor) + sum(ok):
+            d["childPoverty"] = _ratio(sum(poor), sum(poor) + sum(ok))
+            d["children"] = sum(poor) + sum(ok)
+        sites = {comp: m.get("sites") for comp, _p, m, _ in nces}
+        d["publicSchools"] = sites.get("public_k12")
+        d["privateSchools"] = sites.get("private_k12")
+        d["colleges"] = sites.get("postsecondary") or 0 if nces else None
+        d["noCollege"] = (1 if not d["colleges"] else 0) if d["colleges"] is not None else None
+        kids = d.get("children")
+        d["schoolsPer1kKids"] = _ratio(d["publicSchools"], kids, 1000) if d.get("publicSchools") is not None and kids else None
+        c.data = {**c.data, **d}
+    gap = composite(counties, [("bachelorsPlus", .30, False), ("noHSDiploma", .20, True), ("childPoverty", .25, True),
+                               ("no_internet", .15, True), ("noCollege", .10, True)])
+    for c in counties:
+        c.data = {**c.data, "eduGap": gap.get(c.fips)}
+
+
+# ----------------------------------------------------------------------------- topic: resilience
+STORM_YEARS = (2021, 2025)
+
+
+def build_resilience(counties, echo):
+    exp = read_state_exports(["fema"], echo, "resilience")
+    api = GeoAmCan()
+    storms = {}
+
+    def one(sf):
+        out = {}
+        for r, _ in api.paginate("/v1/environment/storm-events", {"state": sf, "year_start": STORM_YEARS[0],
+                                 "year_end": STORM_YEARS[1], "include_geometry": "false"}):
+            f = r.get("county_fips")
+            if not f:
+                continue
+            a = out.setdefault(f, {"n": 0, "usd": 0.0, "dead": 0, "hurt": 0})
+            a["n"] += 1
+            a["usd"] += (r.get("property_damage_usd") or 0) + (r.get("crop_damage_usd") or 0)
+            a["dead"] += (r.get("deaths_direct") or 0) + (r.get("deaths_indirect") or 0)
+            a["hurt"] += (r.get("injuries_direct") or 0) + (r.get("injuries_indirect") or 0)
+        return out
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(one, sf): sf for sf in STATES}
+        for fut in as_completed(futs):
+            try:
+                storms.update(fut.result())
+            except GeoAmCanError as exc:
+                log.warning("storm-events %s: %s", futs[fut], exc)
+    echo(f"  storm events: {sum(a['n'] for a in storms.values()):,} county events {STORM_YEARS[0]}-{STORM_YEARS[1]}")
+    for c in counties:
+        nri = (exp.get(c.fips, {}).get("fema") or [(None, None, {}, None)])[0][2]
+        pop = c.data.get("population") or 0
+        st = storms.get(c.fips, {"n": 0, "usd": 0.0, "dead": 0, "hurt": 0})
+        eal = nri.get("EAL_VALT")
+        c.data = {**c.data, "nriRisk": _r(nri.get("RISK_SCORE")), "nriEAL": round(eal) if eal is not None else None,
+                  "ealPerCap": round(eal / pop, 1) if eal is not None and pop else None,
+                  "nriSoVI": _r(nri.get("SOVI_SCORE")), "nriResilience": _r(nri.get("RESL_SCORE")),
+                  "stormEvents5y": st["n"], "stormDamage5y": round(st["usd"]), "stormDeaths5y": st["dead"],
+                  "stormInjuries5y": st["hurt"],
+                  "stormDamagePerCap": round(st["usd"] / pop, 1) if pop else None}
+    risk = composite(counties, [("nriRisk", .30, True), ("ealPerCap", .20, True), ("nriResilience", .20, False),
+                                ("stormDamagePerCap", .15, True), ("svi", .15, True)])
+    for c in counties:
+        c.data = {**c.data, "resilienceRisk": risk.get(c.fips)}
+
+
+def _r(v, n=1):
+    return round(v, n) if isinstance(v, (int, float)) else None
+
+
+# ----------------------------------------------------------------------------- topic: investment
+FED_FY = ("2024-10-01", "2025-09-30")  # federal fiscal year 2025
+
+
+def build_investment(counties, echo):
+    api = GeoAmCan()
+    abbr_to_fips = {v: k for k, v in STATES.items()}
+    grants, loans = {}, {}
+
+    def fed(st, group):
+        out, page = {}, 1
+        while True:
+            d = api.post("/v1/funding/usaspending/search", {"start_date": FED_FY[0], "end_date": FED_FY[1],
+                         "award_group": group, "state": st, "view": "county", "limit": 50, "page": page})
+            for r in d.get("data") or []:
+                if r.get("code") and r.get("amount") is not None:
+                    out[abbr_to_fips[st] + str(r["code"]).zfill(3)] = float(r["amount"])
+            if not (d.get("pagination") or {}).get("hasNext") or page >= 100:
+                return out
+            page += 1
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(fed, st, g): (st, g) for st in STATES.values() for g in ("grants", "loans")}
+        for fut in as_completed(futs):
+            st, g = futs[fut]
+            try:
+                (grants if g == "grants" else loans).update(fut.result())
+            except GeoAmCanError as exc:
+                log.warning("usaspending %s %s: %s", st, g, exc)
+    echo(f"  USAspending FY2025: grants for {len(grants):,} counties, loans for {len(loans):,}")
+    nmtc, oz = {}, {}
+    for r in _state_rows("/v1/finance/nmtc-investments", {"level": "project"}, echo, "nmtc-investments"):
+        g = str(r.get("geoid") or "")
+        if len(g) >= 5 and r.get("qlici_amount_usd"):
+            nmtc[g[:5]] = nmtc.get(g[:5], 0.0) + float(r["qlici_amount_usd"])
+
+    def ozs(sf):
+        return [r for r, _ in api.paginate("/v1/finance/opportunity-zones-2027", {"state_fips": sf, "include_geometry": "false"})]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for rows in pool.map(ozs, STATES):
+            for r in rows:
+                f = r.get("county_fips")
+                if f:
+                    oz[f] = oz.get(f, 0) + 1
+    echo(f"  NMTC: {len(nmtc):,} counties · Opportunity Zones 2027: {sum(oz.values()):,} tracts")
+    for c in counties:
+        pop = c.data.get("population") or 0
+        g, l, n = grants.get(c.fips, 0.0), loans.get(c.fips, 0.0), nmtc.get(c.fips, 0.0)
+        c.data = {**c.data, "fedGrants": round(g), "fedLoans": round(l), "nmtcInvest": round(n),
+                  "investPerCap": round(g / pop) if pop else None, "fedLoansPerCap": round(l / pop) if pop else None,
+                  "nmtcPerCap": round(n / pop, 1) if pop else None, "ozTracts2027": oz.get(c.fips, 0)}
+    gap = composite(counties, [("econDistress", .25, True), ("svi", .15, True), ("shortage", .15, True),
+                               ("investPerCap", .30, False), ("nmtcPerCap", .15, False)])
+    for c in counties:
+        c.data = {**c.data, "investGap": gap.get(c.fips)}
+
+
 TOPICS = {
     "economy": {"build": build_economy, "requires": [],
                 "columns": ["econDistress", "unemployment", "jobGrowth", "income", "pc_income", "poverty_acs",
@@ -503,6 +650,23 @@ TOPICS = {
                     "sources": {"epa": "EPA AirData 2025 county AQI and Toxics Release Inventory 2024",
                                 "epa-superfund": "EPA Superfund NPL/SAA inventory, 2026-11-21",
                                 "epa-brownfields": "EPA Brownfields ACRES properties, 2026-11-19"}},
+    "education": {"build": build_education, "requires": [],
+                  "columns": ["eduGap", "bachelorsPlus", "noHSDiploma", "childPoverty", "publicSchools",
+                              "privateSchools", "colleges", "schoolsPer1kKids"],
+                  "sources": {"acs": "ACS 5-year 2020-2024 (B15003 educational attainment, B17001 poverty by age)",
+                              "nces-schools": "NCES public K-12 2024-25, private K-12 2023-24, postsecondary 2025-26 sites",
+                              "svi": "CDC SVI 2022 share of households without internet"}},
+    "resilience": {"build": build_resilience, "requires": [],
+                   "columns": ["resilienceRisk", "nriRisk", "nriEAL", "ealPerCap", "nriSoVI", "nriResilience",
+                               "stormEvents5y", "stormDamage5y", "stormDeaths5y", "stormDamagePerCap"],
+                   "sources": {"fema": "FEMA National Risk Index, December 2025 v1.20.0 (county)",
+                               "noaa-storm-events": "NOAA Storm Events 2021-2025 county reports (property + crop damage, deaths)"}},
+    "investment": {"build": build_investment, "requires": ["economy"],
+                   "columns": ["investGap", "investPerCap", "fedGrants", "fedLoans", "fedLoansPerCap", "nmtcInvest",
+                               "nmtcPerCap", "ozTracts2027"],
+                   "sources": {"usaspending": "USAspending federal grants and loans by place of performance, FY2025",
+                               "nmtc-investments": "CDFI Fund New Markets Tax Credit project investments FY2003-2023",
+                               "opportunity-zones-2027": "Opportunity Zones 2.0 designated tracts, 2027-2036"}},
 }
 
 FORMULAS = {
@@ -537,6 +701,30 @@ FORMULAS = {
     "toxicLbsPer1k": "Pounds of toxic chemicals released in 2024 by TRI-reporting facilities, per 1,000 residents.",
     "superfundNPL": "EPA Superfund sites on (or proposed for) the National Priorities List in the county.",
     "brownfields": "EPA ACRES brownfield properties in the county (assessed or cleaned up with EPA grants).",
+    "eduGap": "Education opportunity gap index 0-100 (verybiggis composite): national percentile ranks, weighted 30% "
+              "low share of adults 25+ with a bachelor's degree, 20% adults without a high-school diploma (ACS B15003), "
+              "25% child poverty (ACS B17001, under 18), 15% households without internet (CDC SVI), 10% no college or "
+              "postsecondary campus in the county (NCES). Higher = wider gap.",
+    "bachelorsPlus": "Share of adults 25+ with a bachelor's degree or higher (ACS 2020-2024, B15003).",
+    "noHSDiploma": "Share of adults 25+ without a high-school diploma or equivalent (ACS 2020-2024, B15003).",
+    "childPoverty": "Share of children under 18 below the poverty line (ACS 2020-2024, B17001).",
+    "colleges": "NCES postsecondary institutions located in the county (2025-26).",
+    "resilienceRisk": "Climate & disaster risk index 0-100 (verybiggis composite): national percentile ranks, weighted "
+                      "30% FEMA National Risk Index score, 20% expected annual loss per resident (NRI), 20% low FEMA "
+                      "community resilience score, 15% NOAA storm property + crop damage 2021-2025 per resident, 15% "
+                      "CDC social vulnerability. Higher = more risk with less capacity to recover.",
+    "nriRisk": "FEMA National Risk Index composite risk score 0-100 (national percentile, December 2025).",
+    "ealPerCap": "FEMA NRI expected annual loss from 18 natural hazards (buildings, agriculture, population equivalence) per resident, $.",
+    "nriResilience": "FEMA NRI community resilience score 0-100 (HVRI BRIC; higher = more resilient).",
+    "stormDamage5y": "NOAA Storm Events reported property + crop damage 2021-2025 (nominal $; county-coded events only).",
+    "investGap": "Public investment gap index 0-100 (verybiggis composite): national percentile ranks, weighted 25% "
+                 "economic distress, 15% CDC social vulnerability, 15% healthcare access gap (need) and 30% low federal "
+                 "grant dollars per resident (USAspending FY2025, place of performance), 15% low New Markets Tax Credit "
+                 "investment per resident (2003-2023). Higher = high need, little investment. Note: state agencies often "
+                 "report grants at the capital, which inflates state-capital counties.",
+    "investPerCap": "Federal grant obligations FY2025 per resident by place of performance (USAspending), $.",
+    "nmtcPerCap": "New Markets Tax Credit qualified investment 2003-2023 per resident (CDFI Fund), $.",
+    "ozTracts2027": "Census tracts designated Opportunity Zones for 2027-2036 (Opportunity Zones 2.0).",
 }
 
 
