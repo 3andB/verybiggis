@@ -529,3 +529,9 @@
 .countdown.is-slim .cd-track{height:3px;background:rgba(127,231,220,.10)}
 .tb-current{position:relative}
 @media (prefers-reduced-motion:reduce){.cd-bar{animation:none;transform:scaleX(1);opacity:.5}}
+/* Second clock: time to the next analysis (amber, on the title), distinct from the teal per-finding bar */
+.countdown.is-analysis .cd-track{background:rgba(242,176,69,.14)}
+.countdown.is-analysis .cd-bar{background:linear-gradient(90deg,#f2b045,#ffd98a);box-shadow:0 0 10px rgba(242,176,69,.7)}
+.tb-next{color:var(--muted)}
+.tb-next b{color:#f2b045;font-variant-numeric:tabular-nums}
+.tb-next-title{color:var(--text,#e8eef6)}

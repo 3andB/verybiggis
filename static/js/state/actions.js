@@ -140,24 +140,42 @@ function runScene(i) {
 // ---- Show mode: newest analysis first, every scene in turn, then the next older one; wraps to the newest and
 // keeps going until the visitor takes over (touching the map, choosing a layer, a fact, the chat...).
 let showLoop = 0;
+// Lists (/public/results, status) carry job ids; a full result has its own key in `id` and the job in `job_id`.
+export const jobOf = r => r?.job_id ?? r?.id;
+
+// The analysis the show moves to next: the next older one, wrapping to the newest.
+function peekNextAnalysis(resp) {
+  const s = app.get();
+  const list = s.analysisTour?.list?.length ? s.analysisTour.list : (s.publicStatus?.latest || []);
+  if (!list.length) return null;
+  const i = list.findIndex(x => x.id === jobOf(resp));
+  let k = (i + 1) % list.length;
+  if (list[k].id === jobOf(resp) && list.length > 1) k = (k + 1) % list.length;
+  return { id: list[k].id, title: list[k].title || list[k].question };
+}
+
 async function nextShowAnalysis() {
   const st = app.get().story;
   if (!st?.show || !st.playing) return;
   let at = app.get().analysisTour;
+  const curId = jobOf(st.resp);
   try {
-    if (!at || at.i >= at.list.length - 1) {          // first run or end of the list: (re)load, newest first
+    let i = at ? at.list.findIndex(r => r.id === curId) : -1;
+    if (!at || i < 0 || i >= at.list.length - 1) {     // first hand-off or end of the list: (re)load, newest first
       const d = await api('/public/results?limit=30');
       const list = d.items || [];
       if (!list.length) return;
-      const cur = st.resp?.id;
-      const i = at ? -1 : list.findIndex(r => r.id === cur);
-      if (at) showLoop += 1;
+      const pos = list.findIndex(r => r.id === curId);
+      if (pos >= list.length - 1) { showLoop += 1; i = -1; }  // played the oldest: wrap to the newest
+      else i = pos;                                            // -1 (not listed) also starts at the newest
       at = { list, i };
-    }
+    } else at = { ...at, i };
   } catch { return; }
-  for (let tries = 0; tries < at.list.length; tries++) {
-    const k = (at.i + 1 + tries) % at.list.length;
-    if (!app.get().story?.show) return;                  // taken over while loading
+  const n = at.list.length;
+  for (let tries = 0; tries < n; tries++) {
+    const k = (at.i + 1 + tries) % n;
+    if (at.list[k].id === curId && n > 1) continue;        // never replay the one that just finished
+    if (!app.get().story?.show) return;                    // taken over while loading
     try {
       const r = await fetchPublicResult(at.list[k].id);
       if (!app.get().story?.show || !app.get().story?.playing) return;
@@ -171,7 +189,7 @@ async function nextShowAnalysis() {
 export function playStory(resp, { auto = false, start = 0, show = false } = {}) {
   if (!resp) return;
   pauseFactTour();
-  app.set({ story: { resp, scenes: buildStory(resp, { show, brief: show && showLoop > 0 }), i: start, playing: true, auto, show } });
+  app.set({ story: { resp, scenes: buildStory(resp, { show, brief: show && showLoop > 0 }), i: start, playing: true, auto, show, next: show ? peekNextAnalysis(resp) : null } });
   runScene(start);
 }
 // Any pause is the visitor taking over: show mode ends until they press play again.
@@ -183,7 +201,7 @@ export function pauseStory() {
 export function resumeStory() {
   const st = app.get().story;
   if (!st) return;
-  app.set({ story: { ...st, playing: true, show: true } });
+  app.set({ story: { ...st, playing: true, show: true, next: st.next || peekNextAnalysis(st.resp) } });
   if (st.i >= st.scenes.length - 1) nextShowAnalysis(); else runScene(st.i + 1);
 }
 export function stepStory(d) {

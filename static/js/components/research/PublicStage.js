@@ -121,9 +121,10 @@ export function TitleBar({ topicName }) {
       <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? (pos > 0 ? 'Past analysis' : 'Current analysis') : topicName}</span>
       <div class="tb-text">
         <span class="hl-name">${ma ? (ma.title || ma.question) : 'Press ▶ to replay what SubQ found, or ask your own question'}</span>
-        ${story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
+        ${story?.playing && story.show ? html`<span class="tb-sub tb-next">Next analysis in <b>${dur(showRemaining(story).left)}</b>${story.next ? html` · <span class="tb-next-title">${story.next.title}</span>` : ''}</span>`
+          : story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
       </div>
-      ${story?.playing && html`<${Countdown} story=${story} slim />`}
+      ${story?.playing && story.show && html`<${AnalysisCountdown} story=${story} />`}
       <div class="tb-nav" role="group" aria-label="Step through SubQ analyses">
         <button class="icon-btn" aria-label="Older analysis" title="Older analysis" onClick=${olderAnalysis}><${Icon} name="chevL" size=${18} /></button>
         <button class="icon-btn" aria-label=${story?.playing ? 'Pause the replay' : 'Play the replay'} onClick=${playPause}><${Icon} name=${story?.playing ? 'pause' : 'play'} size=${16} /></button>
@@ -156,6 +157,21 @@ export function Countdown({ story, slim }) {
     <i class="cd-track"><i class="cd-bar" key=${`${story.resp.id}-${story.i}`} style=${`animation-duration:${sc.duration}ms;animation-delay:${delay}ms`}></i></i>
   </div>`;
 }
+
+// The title's clock: time until the show hands over to the next analysis (all remaining scenes).
+export function showRemaining(story) {
+  const total = story.scenes.reduce((t, x) => t + x.duration, 0);
+  const before = story.scenes.slice(0, story.i).reduce((t, x) => t + x.duration, 0);
+  const elapsed = Math.min(total, before + (story.at ? Date.now() - story.at : 0));
+  return { total, elapsed, left: Math.max(0, (total - elapsed) / 1000) };
+}
+export function AnalysisCountdown({ story }) {
+  const { total, elapsed } = showRemaining(story);
+  return html`<div class="countdown is-slim is-analysis" aria-hidden="true">
+    <i class="cd-track"><i class="cd-bar" key=${`a-${jobOfResp(story.resp)}`} style=${`animation-duration:${total}ms;animation-delay:${-elapsed}ms`}></i></i>
+  </div>`;
+}
+const jobOfResp = r => r?.job_id ?? r?.id;
 
 const PHASE_NAMES = { queue: 'Waiting for its slot', sending: 'Sending the package', reading: 'Reading every county', reasoning: 'Reasoning',
   writing: 'Writing the answer', validating: 'Checking findings', waiting: 'Waiting for capacity' };
