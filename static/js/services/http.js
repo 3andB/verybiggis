@@ -22,7 +22,11 @@ export async function streamEvents(path, body, onEvent, signal) {
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(body),
   });
-  if (!res.ok || !res.body) throw new Error(`Research request failed (${res.status})`);
+  if (!res.ok || !res.body) {
+    let detail = '';
+    try { detail = (await res.json()).error || ''; } catch { /* non-JSON error */ }
+    throw new Error(detail || (res.status === 504 ? 'The research request timed out. Please try again.' : `Research request failed (${res.status})`));
+  }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';

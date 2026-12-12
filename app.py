@@ -40,8 +40,10 @@ Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
 
 import models  # noqa: E402  (register models for migrations)
 from admin import bp as admin_bp  # noqa: E402
+from research import bp as api_bp  # noqa: E402
 
 app.register_blueprint(admin_bp)
+app.register_blueprint(api_bp)
 
 
 @login_manager.user_loader
@@ -78,6 +80,14 @@ def create_admin(email, password):
     click.echo(f"Admin {email} ready (password change required on first login).")
 
 
+@app.cli.command("build-health-context")
+@click.option("--states", default="", help="Comma-separated state FIPS for a partial test build")
+def build_health_context(states):
+    """Pull a national healthcare-access snapshot from GeoAmCan."""
+    from health_context import Builder
+    Builder(states=[s.strip() for s in states.split(",") if s.strip()] or None, echo=click.echo).build()
+
+
 @app.route("/")
 def home():
     frontend_config = {
@@ -85,6 +95,8 @@ def home():
         "apiBase": "/api",
         "assetBase": "/static",
         "dataUrl": url_for("static", filename="data/us-counties-10m.json"),
+        "research": os.environ.get("RESEARCH_MODE", "live"),  # live SubQ research in the Ask panel
+        "realData": os.environ.get("REAL_HEALTH_LAYERS", "1") == "1",  # real GeoAmCan healthcare layers
     }
     return render_template("index.html", frontend_config=frontend_config)
 

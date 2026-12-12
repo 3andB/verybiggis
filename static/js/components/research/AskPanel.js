@@ -8,17 +8,19 @@ import { ResponseView } from './ResponseView.js';
 import { showFindings } from '../../state/actions.js';
 import { topicById } from '../../data/topics.js';
 import { SUGGESTIONS } from '../../pages/Home.js';
+import { CONFIG } from '../../services/config.js';
 
 export function useAsk() {
   const { subq } = useServices();
   return async (question, opts = {}) => {
     const id = 'q' + Date.now().toString(36);
     const push = patch => app.set(s => ({ conversation: s.conversation.map(m => (m.id === id ? { ...m, ...patch } : m)) }));
-    app.set(s => ({ conversation: [...s.conversation, { id, question, status: 'running', stage: 0, flagged: [] }], panelOpen: true, panelTab: 'ask' }));
+    // Live mode starts with stage null: a quick "thinking" state while the chat router decides.
+    app.set(s => ({ conversation: [...s.conversation, { id, question, status: 'running', stage: CONFIG.research === 'live' ? null : 0, flagged: [] }], panelOpen: true, panelTab: 'ask' }));
     try {
-      const r = await subq.ask(question, { ...opts, onStage: (i, _s, flagged) => push({ stage: i, flagged }) });
+      const r = await subq.ask(question, { ...opts, onStage: (i, _s, flagged, live) => push({ stage: i, flagged: flagged || [], ...(live ? { live } : {}) }) });
       push({ status: 'done', response: r });
-      showFindings(r);
+      if (r.kind !== 'chat') showFindings(r);
     } catch (err) {
       push({ status: 'error', error: err.message || 'Research could not be completed.' });
     }
@@ -58,9 +60,14 @@ export function AskPanel() {
       </div>`}
       ${convo.map(m => html`<div class="turn" key=${m.id}>
         <p class="turn-q"><span>${m.question}</span></p>
-        ${m.status === 'running' && html`<${ResearchProgress} stage=${m.stage} flagged=${m.flagged} model=${geo.model} geo=${geo.geo} />`}
+        ${m.status === 'running' && m.stage == null && html`<div class="turn-typing" aria-live="polite"><span></span><span></span><span></span><em>Thinking…</em></div>`}
+        ${m.status === 'running' && m.stage != null && html`<${ResearchProgress} stage=${m.stage} flagged=${m.flagged} model=${geo.model} geo=${geo.geo} live=${m.live} />`}
         ${m.status === 'error' && html`<p class="turn-error">${m.error}</p>`}
-        ${m.status === 'done' && html`<${ResponseView} r=${m.response} onAsk=${ask} />`}
+        ${m.status === 'done' && m.response.kind === 'chat' && html`<div class="chat-reply rise">
+          ${m.response.text.split(/\n{2,}/).map(p => html`<p>${p}</p>`)}
+          ${m.response.suggestions?.length > 0 && html`<div class="further">${m.response.suggestions.map(q => html`<button class="chip" onClick=${() => ask(q)}>${q}</button>`)}</div>`}
+        </div>`}
+        ${m.status === 'done' && m.response.kind !== 'chat' && html`<${ResponseView} r=${m.response} onAsk=${ask} />`}
       </div>`)}
     </div>
     <form class="ask-input" onSubmit=${submit}>

@@ -87,7 +87,7 @@ export function Legend({ metric, model, year, note }) {
     <p class="legend-title">${d.label} <span>${year}${year > YEARS.now ? ' · projected' : ''}</span></p>
     <div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
     <div class="legend-scale"><span>${formatMetric(metric, v(0))}</span><span>${formatMetric(metric, v(0.5))}</span><span>${formatMetric(metric, v(1))}</span></div>
-    <p class="legend-note">${note || 'Illustrative data'}</p>
+    <p class="legend-note">${note || (d.real ? `GeoAmCan data · snapshot ${d.vintage} · grey = no data` : 'Illustrative data')}</p>
   </div>`;
 }
 

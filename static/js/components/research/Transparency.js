@@ -21,7 +21,9 @@ export function TransparencyPanel({ r }) {
       <thead><tr><th>Dataset</th><th>Source</th><th>Vintage</th></tr></thead>
       <tbody>${t.datasets.map(d => html`<tr><td>${d.name}</td><td>${d.owner}</td><td>${d.vintage}</td></tr>`)}</tbody>
     </table></div>
-    <p class="tp-small">These are the dataset families the production system draws from through GeoAmCan. In this demonstration the values come from an illustrative model, not from these sources.</p>
+    <p class="tp-small">${r.simulated === false
+      ? `Values come from these sources through GeoAmCan (snapshot ${r.context?.built_at || ''}). The full package was sent to SubQ Savant in a single context.`
+      : 'These are the dataset families the production system draws from through GeoAmCan. In this demonstration the values come from an illustrative model, not from these sources.'}</p>
     <h3>Limitations and uncertainties</h3>
     <ul class="tp-limits">${t.limitations.map(l => html`<li>${l}</li>`)}</ul>
   </div>`;

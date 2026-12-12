@@ -7,6 +7,20 @@
   <div class="stat"><span class="num">{{ total|filesize }}</span><span class="lbl">stored</span></div>
 </div>
 <section class="card">
+  <h2>National health data snapshot</h2>
+  {% if snapshot %}
+  <p>Snapshot <strong>#{{ snapshot.id }}</strong> built {{ snapshot.built_at.strftime('%Y-%m-%d %H:%M') }} UTC ·
+     {{ '{:,}'.format(snapshot.counts.get('counties', 0)) }} counties ·
+     {{ '{:,}'.format(snapshot.counts.get('tracts', 0)) }} tracts ·
+     {{ '{:,}'.format(snapshot.counts.get('hospitals', 0)) }} hospitals ·
+     {{ '{:,}'.format(snapshot.counts.get('fqhc_sites', 0)) }} health-center sites ·
+     {{ '{:,}'.format(snapshot.counts.get('nursing_homes', 0)) }} nursing homes</p>
+  {% else %}<p class="muted">No snapshot yet.</p>{% endif %}
+  {% if building %}<p class="muted">Snapshot #{{ building.id }} is building (started {{ building.started_at.strftime('%H:%M') }} UTC).</p>{% endif %}
+  <p class="muted small">Rebuild on the server with <code>flask build-health-context</code>. {{ asked }} research questions in the last 24 hours —
+     <a href="{{ url_for('admin.research_log') }}">research log</a>.</p>
+</section>
+<section class="card">
   <h2>Hand files to Claude</h2>
   <p>Upload files on the <a href="{{ url_for('admin.uploads') }}">Uploads</a> page. They are saved on the server at
      <code>{{ upload_dir }}</code>. To have Claude use one, give it the file name (or the upload's ID).</p>

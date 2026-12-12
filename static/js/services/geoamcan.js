@@ -12,7 +12,7 @@
 import { CONFIG } from './config.js';
 import { api } from './http.js';
 import { fetchWithProgress, buildGeography } from '../lib/geo.js';
-import { buildModel, value, population, YEARS } from '../data/model.js';
+import { buildModel, value, population, YEARS, applyRealData } from '../data/model.js';
 import { METRICS } from '../data/topics.js';
 import { STATES } from '../data/geography.js';
 
@@ -22,6 +22,14 @@ class DemoGeoAmCan {
     const topo = await fetchWithProgress(CONFIG.dataUrl, onProgress);
     this.geo = buildGeography(topo);
     this.model = buildModel(this.geo.counties);
+    if (CONFIG.realData) {
+      try {
+        const [layers, facilities] = await Promise.all([api('/geo/health-layers'), api('/geo/facilities').catch(() => null)]);
+        applyRealData(this.model, layers, facilities);
+      } catch (err) {
+        console.warn('Real healthcare layers unavailable; showing illustrative data.', err); // eslint-disable-line no-console
+      }
+    }
     return this;
   }
   search(q) {

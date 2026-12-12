@@ -6,7 +6,7 @@
 // verified public statistics and are labeled as illustrative everywhere they appear.
 
 import { METROS, REGIONS, STATES } from './geography.js';
-import { METRICS } from './topics.js';
+import { METRICS, TOPICS } from './topics.js';
 import { clamp, norm, km, hash01, rng } from '../lib/util.js';
 
 const bump = (c, lon, lat, sigma) => { const d = km(c.lon, c.lat, lon, lat); return Math.exp(-((d / sigma) ** 2)); };
@@ -126,6 +126,8 @@ function nearestRegion(c) {
 }
 
 function quantiles(vals, log) {
+  vals = vals.filter(x => x != null && Number.isFinite(x));
+  if (!vals.length) return { lo: 0, hi: 1, log: !!log };
   const v = vals.map(x => (log ? Math.log10(Math.max(x, 0.1)) : x)).sort((a, b) => a - b);
   const q = p => v[Math.floor(p * (v.length - 1))];
   return { lo: q(0.04), hi: q(0.96), log: !!log };
@@ -134,6 +136,7 @@ function quantiles(vals, log) {
 // Value of a metric for a county in a given year (2010–2030; >2024 is projection)
 export function value(c, id, year = YEARS.now) {
   const base = c.m[id];
+  if (base == null) return null; // real data can be missing for a county
   const dy = year - YEARS.now;
   if (!dy) return base;
   if (id === 'density') return base * (1 + c.s.pop) ** dy;
@@ -149,6 +152,7 @@ export function population(c, year = YEARS.now) { return c.pop * (1 + c.s.pop) *
 export function normalized(model, c, id, year) {
   const d = model.domains[id];
   const v = value(c, id, year);
+  if (v == null) return 0;
   return clamp(((d.log ? Math.log10(Math.max(v, 0.1)) : v) - d.lo) / (d.hi - d.lo || 1), 0, 1);
 }
 
@@ -210,3 +214,27 @@ export function neighborhoodPoints(c, metric, year) {
 
 export const DEMO_NOTICE = 'Illustrative demonstration data — modeled for interface design, not verified public statistics.';
 export const seedRandom = hash01;
+
+// Overlay real GeoAmCan healthcare layers (from /api/geo/health-layers) onto the model.
+// Real metrics have no modeled trend, so the time slider holds them flat.
+export function applyRealData(model, layers, facilities) {
+  const rows = new Map(layers.rows.map(r => [r[0], r]));
+  const col = Object.fromEntries(layers.columns.map((c, i) => [c, i + 1]));
+  for (const c of model.counties) {
+    const r = rows.get(c.fips);
+    for (const id of layers.columns) { c.m[id] = r && r[col[id]] != null ? r[col[id]] : null; c.s[id] = 0; }
+  }
+  for (const [id, def] of Object.entries(layers.metrics)) {
+    METRICS[id] = { ...(METRICS[id] || {}), ...def, real: true, vintage: layers.built_at };
+    model.domains[id] = quantiles(model.counties.map(c => c.m[id]), METRICS[id].log);
+  }
+  const hc = TOPICS.find(t => t.id === 'healthcare');
+  if (hc && !hc.metrics.includes('uninsured')) hc.metrics.push('uninsured');
+  if (facilities?.rows?.length) {
+    FACILITY_TYPES.clinic.label = 'Community health center (HRSA)';
+    FACILITY_TYPES.nursing.label = 'Nursing home (CMS)';
+    FACILITY_TYPES.hospital.label = 'Hospital (CMS)';
+    model.facilities = facilities.rows.map(([type, lon, lat, fips, name], i) => ({ type, lon, lat, fips, name, id: `g${i}`, real: true }));
+  }
+  model.real = { snapshot: layers.snapshot, builtAt: layers.built_at, matched: model.counties.filter(c => rows.has(c.fips)).length };
+}

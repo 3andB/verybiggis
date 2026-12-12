@@ -13,7 +13,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from werkzeug.utils import secure_filename
 
 from extensions import db
-from models import Upload, User, utcnow
+from models import ContextSnapshot, ResearchRequest, Upload, User, utcnow
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -126,10 +126,22 @@ def dashboard():
     count = db.session.query(db.func.count(Upload.id)).scalar()
     total = db.session.query(db.func.coalesce(db.func.sum(Upload.size), 0)).scalar()
     recent = Upload.query.order_by(Upload.created_at.desc()).limit(5).all()
+    snapshot = (ContextSnapshot.query.filter_by(status="ready")
+                .order_by(ContextSnapshot.built_at.desc()).first())
+    building = ContextSnapshot.query.filter_by(status="building").order_by(ContextSnapshot.id.desc()).first()
+    since = utcnow() - timedelta(hours=24)
+    asked = ResearchRequest.query.filter(ResearchRequest.created_at >= since).count()
     return render_template(
         "admin/dashboard.html", count=count, total=total, recent=recent,
-        upload_dir=str(upload_dir()),
+        upload_dir=str(upload_dir()), snapshot=snapshot, building=building, asked=asked,
     )
+
+
+@bp.route("/research")
+@login_required
+def research_log():
+    rows = ResearchRequest.query.order_by(ResearchRequest.created_at.desc()).limit(200).all()
+    return render_template("admin/research.html", rows=rows)
 
 
 # ---------------------------------------------------------------- uploads

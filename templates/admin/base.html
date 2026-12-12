@@ -19,6 +19,7 @@
         {% if not current_user.must_change_password %}
         <a href="{{ url_for('admin.dashboard') }}" {% if request.endpoint == 'admin.dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
         <a href="{{ url_for('admin.uploads') }}" {% if request.endpoint and request.endpoint.startswith('admin.upload') %}aria-current="page"{% endif %}>Uploads</a>
+        <a href="{{ url_for('admin.research_log') }}" {% if request.endpoint == 'admin.research_log' %}aria-current="page"{% endif %}>Research log</a>
         {% endif %}
         <a href="{{ url_for('admin.change_password') }}" {% if request.endpoint == 'admin.change_password' %}aria-current="page"{% endif %}>Password</a>
       </nav>

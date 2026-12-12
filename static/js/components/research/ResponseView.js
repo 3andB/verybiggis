@@ -1,6 +1,7 @@
 // Structured research response: summary, findings, stats, chart, needs, evidence, actions.
 import { html, useState } from '../../lib/preact.js';
 import { Icon } from '../ui/Icon.js';
+import { ContextMeter } from './ContextMeter.js';
 import { BarRows } from '../charts/charts.js';
 import { openModal } from '../../state/store.js';
 import { showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
@@ -15,8 +16,10 @@ export function ResponseView({ r, onAsk }) {
   return html`<article class="response rise">
     <header class="resp-head">
       <h3>${r.title}</h3>
-      <p class="resp-meta">${r.simulated ? 'Simulated analysis' : 'SubQ analysis'} · illustrative data · ${r.year > 2024 ? `${r.year} projection` : 'current conditions'}</p>
+      <p class="resp-meta">${r.simulated ? `Simulated analysis · illustrative data · ${r.year > 2024 ? `${r.year} projection` : 'current conditions'}`
+        : `SubQ Savant analysis · GeoAmCan data, snapshot ${r.context?.built_at || ''}`}</p>
     </header>
+    ${r.context && html`<${ContextMeter} ctx=${r.context} cached=${r.cached} />`}
 
     <section class="resp-block">
       <h4>Executive summary</h4>

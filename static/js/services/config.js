@@ -8,4 +8,6 @@ export const CONFIG = {
   apiBase: injected.apiBase || '/api',
   assetBase: injected.assetBase || 'static',
   dataUrl: injected.dataUrl || 'static/data/us-counties-10m.json',
+  research: injected.research || injected.mode || 'demo', // 'live' = real SubQ research in the Ask panel
+  realData: !!injected.realData,                          // real GeoAmCan healthcare map layers
 };

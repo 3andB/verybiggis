@@ -4,8 +4,9 @@ import { html, useEffect, useRef, useState } from '../../lib/preact.js';
 import { RESEARCH_STAGES } from '../../data/research.js';
 import { Icon } from '../ui/Icon.js';
 import { fmt } from '../../lib/util.js';
+import { ContextMeter } from './ContextMeter.js';
 
-export function ResearchProgress({ stage, flagged, model, geo, done }) {
+export function ResearchProgress({ stage, flagged, model, geo, done, live }) {
   const cv = useRef();
   const pts = useRef(null);
   const [tick, setTick] = useState(0);
@@ -50,12 +51,12 @@ export function ResearchProgress({ stage, flagged, model, geo, done }) {
 
   const inContext = Math.round(total * Math.min(1, stage <= 0 ? 0.3 : stage === 1 ? 0.55 : 1));
   return html`<div class=${`research-progress ${done ? 'is-done' : ''}`} aria-live="polite">
-    <p class="rp-engine"><span class="rp-live"></span><span>SubQ Savant · long-context analysis over GeoAmCan data</span><em>simulated</em></p>
+    <p class="rp-engine"><span class="rp-live"></span><span>SubQ Savant · long-context analysis over GeoAmCan data</span><em>${live ? 'live' : 'simulated'}</em></p>
     <div class="rp-top">
       <canvas ref=${cv} class="rp-canvas" style="width:320px;height:186px" aria-hidden="true"></canvas>
       <div class="rp-counters">
         <p><strong>${fmt.int(inContext)}</strong><span>of ${fmt.int(total)} counties in context</span></p>
-        <p><strong>${Math.min(17, Math.round(17 * progress))}</strong><span>indicators aligned</span></p>
+        <p><strong>${live ? 37 : Math.min(17, Math.round(17 * progress))}</strong><span>${live ? 'county indicators' : 'indicators aligned'}</span></p>
         <p><strong>${stage >= 4 || done ? fmt.int((flagged || []).length) : '—'}</strong><span>areas flagged for review</span></p>
       </div>
     </div>
@@ -68,6 +69,8 @@ export function ResearchProgress({ stage, flagged, model, geo, done }) {
         </li>`;
       })}
     </ol>
-    <p class="rp-note">Simulated research sequence for demonstration. No AI request is made in this preview.</p>
+    ${live?.context && html`<${ContextMeter} ctx=${live.context} running=${!done} elapsed=${live.elapsed} firstToken=${live.first_token} streamed=${live.tokens} />`}
+    ${live ? html`<p class="rp-note">Live request: the whole national package goes to SubQ Savant in one context — no retrieval, no sampling. Large contexts take a minute or more.</p>`
+      : html`<p class="rp-note">Simulated research sequence for demonstration. No AI request is made in this preview.</p>`}
   </div>`;
 }

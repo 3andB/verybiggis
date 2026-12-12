@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% block title %}Research log{% endblock %}
+{% block content %}
+<h1>Research log</h1>
+<section class="card">
+  {% if rows %}
+  <table>
+    <thead><tr><th>When (UTC)</th><th>Question</th><th>Status</th><th>Context sent</th><th>Output</th><th>Time</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="small">{{ r.created_at.strftime('%m-%d %H:%M') }}</td>
+        <td>{{ r.question }}{% if r.result and r.result.title %}<div class="muted small">{{ r.result.title }}</div>{% elif r.result and r.result.text %}<div class="muted small">{{ r.result.text[:160] }}…</div>{% endif %}
+            {% if r.error %}<div class="small" style="color:var(--rose-400)">{{ r.error[:300] }}</div>{% endif %}</td>
+        <td><span class="tag {% if r.status == 'error' %}danger{% endif %}">{{ r.status }}{% if r.cached_from %} #{{ r.cached_from }}{% endif %}</span></td>
+        <td class="small">{% if r.status == 'chat' %}OpenAI chat · {{ '{:,}'.format(r.prompt_tokens or 0) }} tokens{% elif r.prompt_tokens %}{{ '{:,}'.format(r.prompt_tokens) }} tokens{% elif r.context_chars %}{{ '{:,}'.format(r.context_chars) }} chars{% else %}—{% endif %}</td>
+        <td class="small">{% if r.completion_tokens %}{{ '{:,}'.format(r.completion_tokens) }}{% if r.reasoning_tokens %} ({{ '{:,}'.format(r.reasoning_tokens) }} reasoning){% endif %}{% else %}—{% endif %}</td>
+        <td class="small">{% if r.latency_ms %}{{ '%.0f'|format(r.latency_ms / 1000) }}s{% else %}—{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No questions yet.</p>{% endif %}
+</section>
+{% endblock %}

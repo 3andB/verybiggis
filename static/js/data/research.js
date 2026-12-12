@@ -189,6 +189,7 @@ export function contextComparison(model, intentId = 'care') {
 }
 
 export function formatMetric(id, v) {
+  if (v == null || Number.isNaN(v)) return '—';
   const f = METRICS[id]?.fmt;
   switch (f) {
     case 'pct': return fmt.pct(v);

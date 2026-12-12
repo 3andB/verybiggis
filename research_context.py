@@ -1,0 +1,195 @@
+"""Serialise a snapshot into one long-context package for SubQ Savant.
+
+The package is deterministic per snapshot, so the large static prefix is identical
+across questions; only the short conversation tail changes.
+"""
+import os
+import threading
+
+from sqlalchemy import func
+
+from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, TractVulnerability
+
+# Numeric CSV is token-dense: SubQ measured ~1.77 chars/token on our first live run.
+CHARS_PER_TOKEN = float(os.environ.get("CONTEXT_CHARS_PER_TOKEN", "1.75"))
+TOKEN_BUDGET = int(os.environ.get("CONTEXT_TOKEN_BUDGET", "3000000"))
+
+
+def chars_per_token():
+    """Calibrate from SubQ's own measured prompt_tokens on recent requests."""
+    try:
+        chars, toks = (ResearchRequest.query.with_entities(func.sum(ResearchRequest.context_chars),
+                                                           func.sum(ResearchRequest.prompt_tokens))
+                       .filter(ResearchRequest.status == "done", ResearchRequest.prompt_tokens > 0,
+                               ResearchRequest.context_chars > 0).one())
+        if chars and toks:
+            return max(1.2, min(4.0, chars / toks))
+    except Exception:  # noqa: BLE001 — calibration is best-effort
+        pass
+    return CHARS_PER_TOKEN
+
+# Dataset keys the model may cite -> display rows for the evidence table
+DATASETS = {
+    "cdc-svi": {"name": "Social Vulnerability Index (county + tract)", "owner": "CDC / ATSDR", "vintage": "2022 (ACS 2018–2022)"},
+    "hrsa-ahrf": {"name": "Area Health Resources Files", "owner": "HRSA", "vintage": "2024–2025 release (2022–2025 measures)"},
+    "hrsa-hpsa": {"name": "Health Professional Shortage Area codes (via AHRF)", "owner": "HRSA", "vintage": "2025"},
+    "cms-hospitals": {"name": "Hospital General Information + Provider of Services", "owner": "CMS", "vintage": "Nov 2026"},
+    "cms-nursing-homes": {"name": "Nursing Home Provider Information", "owner": "CMS", "vintage": "Oct 2026"},
+    "hrsa-health-centers": {"name": "Health Center Service Delivery Sites (FQHC + look-alike)", "owner": "HRSA", "vintage": "Nov 2026"},
+    "census-gazetteer": {"name": "County internal points", "owner": "U.S. Census Bureau", "vintage": "2024 Gazetteer"},
+    "verybiggis-derived": {"name": "Derived indicators (per-10k rates, ER distance, access-gap index)", "owner": "verybiggis from the above", "vintage": "computed at snapshot build"},
+}
+
+COUNTY_COLS = [  # (header, data key)
+    ("fips", None), ("county", None), ("st", None),
+    ("pop", "population"), ("density", "density"), ("pct65", "share65"), ("pov150", "poverty"),
+    ("unins", "uninsured"), ("noveh", "no_vehicle"), ("disab", "disability"), ("noint", "no_internet"),
+    ("limeng", "limited_english"), ("minority", "minority"),
+    ("svi", "svi"), ("svi_se", "svi_socioeconomic"), ("svi_hh", "svi_household"),
+    ("svi_ml", "svi_minority_language"), ("svi_ht", "svi_housing_transport"),
+    ("pcp", "pcp_physicians_2023"), ("pcp10k", "providers"), ("np", "nurse_practitioners_2024"),
+    ("np10k", "np_per10k"), ("pa", "physician_assistants_2024"), ("dent", "dentists_2024"),
+    ("psych", "psychiatrists_2023"), ("hosp", "hospitals_2023"), ("hospbeds", "hospital_beds_2023"),
+    ("stgh", "short_term_general_hospitals_2023"), ("rhc", "rural_health_clinics_2024"),
+    ("nf", "nursing_facilities_2024"), ("fqhc", "fqhc_sites"),
+    ("hpsa_pc", "hpsa_primary_care_2025"), ("hpsa_dent", "hpsa_dental_2025"),
+    ("hpsa_mh", "hpsa_mental_health_2025"), ("rucc", "rucc_2023"), ("er_mi", "drive"), ("gap", "shortage"),
+]
+
+HOSPITAL_TYPES = {
+    "Acute Care Hospitals": "ACUTE", "Critical Access Hospitals": "CAH", "Psychiatric": "PSYCH",
+    "Childrens": "CHILD", "Acute Care - Veterans Administration": "VA", "Acute Care - Department of Defense": "DOD",
+    "Rural Emergency Hospital": "REH",
+}
+
+LEGEND = """## Column legend
+counties: fips=5-digit county FIPS (use these exact codes in answers); pop=residents (ACS 2018-22); density=people/sq mi;
+pct65=% aged 65+; pov150=% below 150% of poverty; unins=% uninsured; noveh=% households without a vehicle; disab=% with a disability;
+noint=% households without internet; limeng=% limited English; minority=% racial/ethnic minority;
+svi*=CDC SVI percentile ranks 0-1 (overall, socioeconomic, household, minority/language, housing/transportation), higher = more vulnerable;
+pcp=primary-care physicians (AHRF 2023); pcp10k=per 10,000 residents; np/np10k=nurse practitioners (2024) and per 10k; pa=physician assistants;
+dent=dentists; psych=psychiatrists; hosp=hospitals (AHRF 2023); hospbeds=hospital beds; stgh=short-term general hospitals; rhc=rural health clinics;
+nf=nursing facilities; fqhc=HRSA health-center service sites in county; hpsa_pc/hpsa_dent/hpsa_mh=HRSA shortage designation 0 none, 1 whole county, 2 part;
+rucc=USDA rural-urban continuum code 1 (large metro) .. 9 (most rural); er_mi=straight-line miles from county internal point to nearest hospital with an emergency department;
+gap=verybiggis healthcare access-gap index 0-100 (higher = larger gap; see methodology). Blank = not reported.
+hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
+nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
+tracts: geoid=11-digit tract (first 5 = county fips); same SVI fields as counties."""
+
+
+def _fmt(v):
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        if v.is_integer():
+            return str(int(v))
+        return f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:.1f}".rstrip("0").rstrip(".")
+    return str(v).replace(",", " ").replace("\n", " ")
+
+
+def _csv(header, rows):
+    return ",".join(header) + "\n" + "\n".join(",".join(_fmt(v) for v in r) for r in rows)
+
+
+def build_sections(snapshot_id):
+    # Column queries (not ORM objects) keep memory modest for ~120k rows.
+    F = HealthFacility
+    counties = (CountyHealth.query.with_entities(CountyHealth.fips, CountyHealth.name, CountyHealth.st, CountyHealth.data)
+                .filter_by(snapshot_id=snapshot_id).order_by(CountyHealth.fips).all())
+    facilities = (F.query.with_entities(F.kind, F.source_id, F.name, F.city, F.st, F.county_fips, F.lon, F.lat, F.data)
+                  .filter_by(snapshot_id=snapshot_id).order_by(F.kind, F.st, F.name).all())
+    tracts = (TractVulnerability.query.with_entities(TractVulnerability.geoid, TractVulnerability.data)
+              .filter_by(snapshot_id=snapshot_id).order_by(TractVulnerability.geoid).all())
+
+    county_rows = [[c.fips, c.name, c.st] + [c.data.get(k) for _, k in COUNTY_COLS[3:]] for c in counties]
+    r3 = lambda v: round(v, 2) if v is not None else None  # noqa: E731  (~1 km)
+    hosp = [f for f in facilities if f.kind == "hospital"]
+    nh = [f for f in facilities if f.kind == "nursing_home"]
+    fq = [f for f in facilities if f.kind == "fqhc"]
+
+    sections = [
+        {"key": "counties", "label": "Counties", "rows": len(county_rows),
+         "text": _csv([h for h, _ in COUNTY_COLS], county_rows)},
+        {"key": "hospitals", "label": "Hospitals", "rows": len(hosp),
+         "text": _csv(["ccn", "name", "city", "st", "county_fips", "type", "er", "beds", "rating", "lon", "lat"],
+                      [[f.source_id, f.name, f.city, f.st, f.county_fips,
+                        HOSPITAL_TYPES.get(f.data.get("type"), f.data.get("type")), "Y" if f.data.get("er") else "N",
+                        f.data.get("beds"), f.data.get("rating"), r3(f.lon), r3(f.lat)] for f in hosp])},
+        {"key": "health_centers", "label": "Health center sites", "rows": len(fq),
+         "text": _csv(["id", "name", "city", "st", "county_fips", "lon", "lat"],
+                      [[f.source_id, f.name, f.city, f.st, f.county_fips, r3(f.lon), r3(f.lat)] for f in fq])},
+        {"key": "nursing_homes", "label": "Nursing homes", "rows": len(nh),
+         "text": _csv(["ccn", "name", "city", "st", "beds", "rating", "lon", "lat"],
+                      [[f.source_id, f.name, f.city, f.st, f.data.get("beds"), f.data.get("rating"),
+                        r3(f.lon), r3(f.lat)] for f in nh])},
+        {"key": "tracts", "label": "Census tracts", "rows": len(tracts),
+         "text": _csv(["geoid", "pop", "pct65", "pov150", "unins", "noveh", "svi"],
+                      [[t.geoid, t.data.get("E_TOTPOP"), t.data.get("EP_AGE65"), t.data.get("EP_POV150"),
+                        t.data.get("EP_UNINSUR"), t.data.get("EP_NOVEH"), t.data.get("RPL_THEMES")] for t in tracts])},
+    ]
+    return sections
+
+
+def _methodology(snap):
+    lines = ["## Methodology and provenance",
+             f"Snapshot {snap.id}, built {snap.built_at:%Y-%m-%d} from GeoAmCan (api.geoamcan.com).",
+             "Derived indicator formulas:"]
+    lines += [f"- {k}: {v}" for k, v in (snap.sources.get("formulas") or {}).items()]
+    lines.append("Dataset releases:")
+    for k, v in (snap.sources.get("datasets") or {}).items():
+        lines.append(f"- {k}: {v.get('release') or ''}")
+    lines.append("Dataset keys you may cite in datasets_used: " + ", ".join(DATASETS))
+    return "\n".join(lines)
+
+
+_cache = {}
+_lock = threading.Lock()
+
+
+def get_package(snap: ContextSnapshot):
+    """Return the cached package for a snapshot: text, sections, sizes, trim notes."""
+    key = (snap.id, TOKEN_BUDGET)
+    with _lock:
+        if key in _cache:
+            return _cache[key]
+    sections = build_sections(snap.id)
+    head = "# verybiggis national healthcare-access context package\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    cpt = chars_per_token()
+    budget_chars = int(TOKEN_BUDGET * cpt)
+    notes = []
+    # Trim from the least essential end if over budget (tracts first, then nursing homes).
+    def total():
+        return len(head) + sum(len(s["text"]) + 40 for s in sections)
+    for drop in ("tracts", "nursing_homes", "health_centers"):
+        if total() <= budget_chars:
+            break
+        sec = next(s for s in sections if s["key"] == drop)
+        notes.append(f"{sec['label']} section omitted to stay within the {TOKEN_BUDGET:,}-token context budget.")
+        sections.remove(sec)
+    body = "\n\n".join(f"## {s['key']} ({s['rows']:,} rows)\n{s['text']}" for s in sections)
+    text = head + "\n\n" + body
+    for s in sections:
+        s["chars"] = len(s["text"])
+        s["est_tokens"] = int(s["chars"] / cpt)
+        del s["text"]
+    pkg = {
+        "snapshot_id": snap.id, "text": text, "chars": len(text),
+        "est_tokens": int(len(text) / cpt), "chars_per_token": round(cpt, 3),
+        "sections": sections, "notes": notes,
+        "fips": {fips: f"{name}, {st}" for fips, name, st in CountyHealth.query.with_entities(
+            CountyHealth.fips, CountyHealth.name, CountyHealth.st).filter_by(snapshot_id=snap.id)},
+        "built_at": snap.built_at.strftime("%Y-%m-%d"),
+    }
+    with _lock:
+        _cache.clear()
+        _cache[key] = pkg
+    return pkg
+
+
+def county_rows_csv(snapshot_id, fips_list):
+    """Full indicator rows for a handful of counties (used by the fast chat turn)."""
+    rows = (CountyHealth.query.with_entities(CountyHealth.fips, CountyHealth.name, CountyHealth.st, CountyHealth.data)
+            .filter(CountyHealth.snapshot_id == snapshot_id, CountyHealth.fips.in_(list(fips_list))).all())
+    order = {f: i for i, f in enumerate(fips_list)}
+    rows.sort(key=lambda r: order.get(r[0], 0))
+    return _csv([h for h, _ in COUNTY_COLS], [[f, n, st] + [d.get(k) for _, k in COUNTY_COLS[3:]] for f, n, st, d in rows])

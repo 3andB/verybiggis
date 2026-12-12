@@ -8,7 +8,10 @@ const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
 
 export function metricColor(model, metric, year) {
   const r = RAMPS[METRICS[metric].ramp];
-  return c => { const t = normalized(model, c, metric, year); return [...ramp(r, t), 210]; };
+  return c => {
+    if (value(c, metric, year) == null) return [58, 70, 88, 150]; // no data for this county
+    const t = normalized(model, c, metric, year); return [...ramp(r, t), 210];
+  };
 }
 
 export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, id = 'counties', elevationScale = 1 }) {

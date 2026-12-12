@@ -63,9 +63,11 @@ export function Workspace() {
     if (!object || !layer) return null;
     if (layer.id === 'counties') {
       const c = model.byFips.get(object.id); if (!c) return null;
-      return tooltipHTML(`${c.name}, ${c.st}`, [[METRICS[s.metric].short, formatMetric(s.metric, value(c, s.metric, s.year))], ['Residents', fmt.compact(population(c, s.year))]], `${c.region.name} · illustrative`);
+      return tooltipHTML(`${c.name}, ${c.st}`, [[METRICS[s.metric].short, formatMetric(s.metric, value(c, s.metric, s.year))], ['Residents', fmt.compact(population(c, s.year))]], `${c.region.name} · ${METRICS[s.metric].real ? 'GeoAmCan data' : 'illustrative'}`);
     }
-    if (layer.id === 'facilities') return tooltipHTML(FACILITY_TYPES[object.type].label, [['County', model.byFips.get(object.fips)?.name || '']], 'Illustrative location');
+    if (layer.id === 'facilities') return object.real
+      ? tooltipHTML(object.name, [['Type', FACILITY_TYPES[object.type].label], ['County', model.byFips.get(object.fips)?.name || '—']], object.type === 'clinic' ? 'HRSA health center site' : 'CMS-listed location')
+      : tooltipHTML(FACILITY_TYPES[object.type].label, [['County', model.byFips.get(object.fips)?.name || '']], 'Illustrative location');
     if (layer.id === 'drivetime') return tooltipHTML(`${object.minutes}-minute drive`, [], 'Illustrative drive-time area');
     return null;
   };

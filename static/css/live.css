@@ -1,0 +1,34 @@
+/* Live research: context-size meter (components/research/ContextMeter.js). Tokens only. */
+.ctx-meter{margin:14px 0 4px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:linear-gradient(180deg,rgba(95,220,211,.06),rgba(95,220,211,0) 70%),var(--bg-sunken)}
+.ctxm-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ctxm-num{display:grid;gap:2px}
+.ctxm-num strong{font:500 30px/1.05 var(--font-display);color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.ctxm-num span{font-size:var(--fs-micro);color:var(--ink-soft)}
+.ctxm-badge{flex:none;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;color:var(--ink-mute);
+  border:1px solid var(--line-strong);white-space:nowrap}
+.ctxm-window{position:relative;height:12px;margin:12px 0 6px;border-radius:999px;background:rgba(245,240,230,.07);overflow:hidden}
+.ctxm-fill{display:flex;height:100%;border-radius:999px;overflow:hidden;transition:width var(--t-slow) var(--ease)}
+.ctxm-fill span{display:block;height:100%;min-width:2px}
+.ctx-meter.is-running .ctxm-fill{background-size:200% 100%;animation:shimmer 2.4s linear infinite}
+.ctx-meter.is-running .ctxm-fill span{opacity:.85}
+.ctxm-scale{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink-mute);font-variant-numeric:tabular-nums}
+.ctxm-sections{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 14px}
+.ctxm-sections li{display:flex;align-items:baseline;gap:6px;font-size:13px;color:var(--ink-soft);flex-wrap:wrap}
+.ctxm-sections i{width:9px;height:9px;border-radius:2px;flex:none;align-self:center}
+.ctxm-sections strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.ctxm-sections small{width:100%;padding-left:15px;color:var(--ink-mute);font-size:11.5px}
+.ctxm-foot{margin-top:10px;font-size:12.5px;color:var(--ink-mute);font-variant-numeric:tabular-nums}
+.ctx-meter.is-running .ctxm-foot::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;
+  background:var(--teal-400);box-shadow:0 0 10px var(--teal-400);animation:bootpulse 1.6s var(--ease) infinite;vertical-align:1px}
+
+/* Fast chat turns (OpenAI router) */
+.chat-reply{margin:10px 0 4px;padding:14px 16px;border-radius:var(--r-md);background:var(--bg-raised);border:1px solid var(--line);
+  color:var(--ink);font-size:var(--fs-ui);line-height:1.6}
+.chat-reply p + p{margin-top:10px}
+.chat-reply .further{margin-top:12px}
+.turn-typing{display:flex;align-items:center;gap:5px;margin:12px 2px;color:var(--ink-mute);font-size:var(--fs-micro)}
+.turn-typing span{width:7px;height:7px;border-radius:50%;background:var(--teal-400);animation:bootpulse 1.2s var(--ease) infinite}
+.turn-typing span:nth-child(2){animation-delay:.15s}
+.turn-typing span:nth-child(3){animation-delay:.3s}
+.turn-typing em{font-style:normal;margin-left:6px}
