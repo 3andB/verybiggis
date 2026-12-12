@@ -1,7 +1,6 @@
 // Analysis replays: a SubQ result becomes a sequence of map scenes with captions.
 // Each scene sets the layer (with an animated reveal), moves the camera and explains what is shown.
 import { METRICS, TOPICS } from '../data/topics.js';
-import { YEARS } from '../data/model.js';
 
 // Topic a map layer belongs to (layers without one are healthcare/vulnerability layers).
 export function topicOfMetric(id) {
@@ -52,12 +51,12 @@ export function buildStory(r) {
     duration: hold(s.fact || '', s.why || ''),
   }));
   const tl = METRICS[r.metric]?.timeline;
-  if (tl && tl.kind !== 'single') {
+  if (tl?.range && tl.kind !== 'single') {
+    const [a, , b] = tl.range;
     scenes.push({
-      kind: 'timeline', label: `${label(r.metric)} over time`, metric: r.metric, fips: r.flagged || [], camera: 'us', timeline: true,
-      caption: { kicker: `Over time · ${YEARS.start}–${YEARS.end}`, title: `${label(r.metric)}, year by year`,
-        text: tl.note || 'Watch how the map changes as the years play.' },
-      duration: (YEARS.end - YEARS.start + 1) * 520 + 2500,
+      kind: 'timeline', label: tl.title, metric: r.metric, fips: r.flagged || [], camera: 'us', timeline: [a, b],
+      caption: { kicker: `Over time · ${a}–${b}`, title: tl.title, text: tl.change, note: tl.note },
+      duration: (b - a + 1) * 520 + 2500,
     });
   }
   scenes.push({

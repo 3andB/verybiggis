@@ -210,13 +210,20 @@ function realValue(c, id, base, year) {
   return base;
 }
 
+// range: [first, last observed, last shown]; years after the observed end are a labelled trend projection.
 export const TIMELINE = {
-  density: { kind: 'series', note: 'Census 2010 & 2020, Census estimates 2020–2025; trend after 2025' },
-  share65: { kind: 'series', note: 'Census 2010 & 2020, Census 65+ estimates 2022–2023; trend after' },
-  providers: { kind: 'projection', note: 'After 2024: physicians held at their 2023 count while population follows its trend' },
-  unemployment: { kind: 'observed', note: 'BLS annual unemployment 2020–2024; earlier years show 2020, later years hold the latest' },
-  homeValue: { kind: 'observed', note: 'ACS median value moved along the FHFA county house price index (2000–2025); later years hold 2025' },
+  density: { kind: 'series', range: [2010, 2025, 2030], title: 'Population 2010–2030',
+    note: 'Census 2010 & 2020, Census estimates 2020–2025; trend after 2025', change: 'Counties darken or brighten as people move in or out.' },
+  share65: { kind: 'series', range: [2010, 2025, 2030], title: 'Aging 2010–2030',
+    note: 'Census 2010 & 2020, Census 65+ estimates 2022–2023; trend after', change: 'Watch the share of residents 65+ climb almost everywhere.' },
+  providers: { kind: 'projection', range: [2020, 2024, 2030], title: 'Doctors per resident to 2030',
+    note: 'After 2024: physicians held at their 2023 count while population follows its trend', change: 'Growing counties thin out if no new doctors arrive.' },
+  unemployment: { kind: 'observed', range: [2020, 2024, 2024], title: 'Unemployment 2020–2024',
+    note: 'BLS annual unemployment 2020–2024', change: 'The 2020 pandemic spike, then recovery county by county.' },
+  homeValue: { kind: 'observed', range: [2000, 2025, 2025], title: 'Home values 2000–2025',
+    note: 'ACS median value moved along the FHFA county house price index (2000–2025)', change: 'The 2006 boom, the 2008–2012 bust, and the post-2020 surge.' },
 };
+export const tlRange = id => METRICS[id]?.timeline?.range || null;
 
 export function normalized(model, c, id, year) {
   const d = model.domains[id];

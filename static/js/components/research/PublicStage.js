@@ -6,7 +6,9 @@
 import { html, useEffect, useRef, useState } from '../../lib/preact.js';
 import { app, useApp, toast, openModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
-import { showFindings, playStory, pauseStory, resumeStory, stepStory, gotoScene, stopStory } from '../../state/actions.js';
+import { showFindings, playStory, pauseStory, resumeStory, stepStory, gotoScene, stopStory, fetchPublicResult, miniOf,
+  nextFact, prevFact, playFactTour, pauseFactTour } from '../../state/actions.js';
+export { fetchPublicResult };
 import { Icon } from '../ui/Icon.js';
 
 export const TOK_PER_CHUNK = 4.8; // measured: reasoning tokens per streamed reasoning step
@@ -14,12 +16,6 @@ export const dur = s => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.floor(s
 export const tok = n => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${Math.round(n)}`);
 export const OWN_JOB_KEY = 'vbg.job';
 const SEEN_STORY = 'vbg.seenStory';
-
-const resultCache = new Map();
-export async function fetchPublicResult(id) {
-  if (!resultCache.has(id)) resultCache.set(id, api(`/public/results/${id}`).catch(e => { resultCache.delete(id); throw e; }));
-  return resultCache.get(id);
-}
 
 export async function loadPublicResult(id, { quiet, play } = {}) {
   try {
@@ -93,30 +89,58 @@ export function useCountUp(target, ms = 1400) {
   return v;
 }
 
-// The headline across the top of the map: what is live, and what is on the map.
-export function AnalysisHeadline() {
+// The SubQ mini analysis shown under every stand-out fact: where it came from and what SubQ did.
+export function SubQMini({ a, why, compact, link = true }) {
+  if (!a && !why) return null;
+  return html`<div class=${`sq-mini ${compact ? 'is-compact' : ''}`}>
+    ${why && html`<p class="sq-mini-why"><strong>Why it stands out:</strong> ${why}</p>`}
+    ${a && html`<p class="sq-mini-meta"><span class="sq-mini-badge">SubQ Savant</span>
+      ${a.id && link ? html`<button class="text-link" onClick=${e => { e.stopPropagation(); openModal('subq', { tab: 'past', id: a.id }); }}>${a.title || 'analysis'}</button>` : html`<span>${a.title || ''}</span>`}
+      ${a.prompt_tokens ? html`<span>read <b>${tok(a.prompt_tokens)}</b> tokens</span>` : ''}
+      ${a.latency_s ? html`<span><b>${dur(a.latency_s)}</b></span>` : ''}
+      ${a.reasoning_tokens ? html`<span><b>${tok(a.reasoning_tokens)}</b> reasoning</span>` : ''}</p>`}
+  </div>`;
+}
+
+// Row 1, the very top of the map: Current analysis (with the stand-out fact tour) · Live analysis · SubQ · Facts.
+export function TitleBar({ topicName }) {
   useTick();
   const st = useApp(s => s.publicStatus);
   const story = useApp(s => s.story);
+  const tour = useApp(s => s.factTour);
+  const ma = useApp(s => s.mapAnalysis);
   const label = useApp(s => s.highlightLabel);
-  const question = useApp(s => s.highlightQuestion);
   const now = st?.now?.[0];
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
-  const reading = now ? (now.reasoning_chunks > 0 ? now.reasoning_chunks * TOK_PER_CHUNK : 0) : 0;
+  const reading = now ? now.reasoning_chunks * TOK_PER_CHUNK : 0;
   const tokens = useCountUp(now ? (st.package?.est_tokens || 0) + reading : null);
-  const current = story ? story.resp.title : (question ? label : null);
-  if (!now && !current) return null;
-  return html`<div class="headline" role="status">
-    ${now && html`<button class="hl-live" onClick=${() => openModal('subq', { tab: 'now' })} title="Open the live analysis">
+  const fact = tour && tour.i >= 0 ? tour.facts[tour.i] : null;
+  const showingFact = fact && label === fact.title;
+  const openSubQ = () => openModal('subq', now ? { tab: 'now' } : { tab: 'past', id: ma?.id || st?.latest?.[0]?.id });
+  return html`<div class="titlebar">
+    <div class="tb-current">
+      <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? 'Current analysis' : topicName}</span>
+      <div class="tb-text">
+        <span class="hl-name">${ma ? (ma.title || ma.question) : 'Ask a question, or tour the stand-out facts SubQ has found'}</span>
+        ${showingFact ? html`<span class="tb-sub">Stand-out fact ${tour.i + 1} of ${tour.facts.length} · <b>${fact.title}</b></span>`
+          : story ? html`<span class="tb-sub">Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
+      </div>
+      <div class="tb-nav" role="group" aria-label="Stand-out facts from every analysis">
+        <button class="icon-btn" aria-label="Previous stand-out fact" onClick=${prevFact}><${Icon} name="chevL" size=${18} /></button>
+        <button class="icon-btn" aria-label=${tour?.playing ? 'Pause the fact tour' : 'Tour stand-out facts'} onClick=${tour?.playing ? pauseFactTour : playFactTour}><${Icon} name=${tour?.playing ? 'pause' : 'play'} size=${16} /></button>
+        <button class="icon-btn" aria-label="Next stand-out fact" onClick=${nextFact}><${Icon} name="chevR" size=${18} /></button>
+      </div>
+    </div>
+    ${now && html`<button class="tb-live hl-live" onClick=${() => openModal('subq', { tab: 'now' })} title="Watch the live analysis">
       <span class="hl-badge"><span class="ps-dot is-live"></span>Live analysis</span>
       <span class="hl-name">${now.question}</span>
       <span class="hl-stats"><b>${dur(now.elapsed + drift)}</b><b>${tok(tokens)} tokens</b><em>${phaseName(now.phase)}</em></span>
     </button>`}
-    ${current && html`<div class="hl-current">
-      <span class="hl-badge is-current">${story ? (story.playing ? '▶ Replaying' : 'Current analysis') : 'Current analysis'}</span>
-      <span class="hl-name">${current}</span>
-      ${story && html`<span class="hl-step">Scene ${story.i + 1} / ${story.scenes.length}</span>`}
-    </div>`}
+    <div class="tb-actions">
+      <button class=${`ta ta-live ${now ? 'is-live' : ''}`} onClick=${openSubQ} title="SubQ Savant: live analysis and every past report">
+        <span class=${`ps-dot ${now ? 'is-live' : ''}`}></span>SubQ${st?.line?.length ? html`<em>${st.line.length} waiting</em>` : ''}</button>
+      <button class="ta" onClick=${() => openModal('facts')}><${Icon} name="spark" size=${16} />Facts</button>
+    </div>
   </div>`;
 }
 
@@ -143,7 +167,7 @@ export function PublicStage() {
       </header>
       <h3 class="strip-title">${c.title}</h3>
       ${c.text && html`<p class="strip-text">${c.text}</p>`}
-      ${c.why && html`<p class="strip-why"><strong>Why it stands out:</strong> ${c.why}</p>`}
+      ${sc.kind === 'standout' ? html`<${SubQMini} a=${miniOf(story.resp)} why=${c.why} />` : c.why && html`<p class="strip-why"><strong>Why it stands out:</strong> ${c.why}</p>`}
       ${c.note && html`<p class="strip-note">${c.note}</p>`}
       ${story.auto && story.i === 0 && html`<p class="strip-note strip-hello">New here? This is a replay of a real SubQ Savant analysis of the whole country.
         Touch the map to explore on your own, open <strong>Analyses</strong> for more, or ask your own question in the chat.</p>`}

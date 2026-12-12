@@ -31,13 +31,13 @@ export const LAYER_DEFS = [
   { id: 'choropleth', label: 'Data shading', icon: 'hex' },
   { id: 'extrude', label: 'Extruded 3D data', icon: 'cube' },
   { id: 'heatmap', label: 'Population heatmap', icon: 'heat' },
-  { id: 'facilities', label: 'Healthcare facilities', icon: 'pin' },
-  { id: 'drivetime', label: 'Drive-time areas', icon: 'route' },
+  { id: 'facilities', label: 'Healthcare facilities', icon: 'pin', topics: ['healthcare'] },
+  { id: 'drivetime', label: 'Drive-time areas', icon: 'route', topics: ['healthcare'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
   { id: 'terrain', label: '3D terrain relief', icon: 'mountain' },
 ];
 
-export function LayerPanel({ layers, onToggle, metric, metrics, onMetric, onClose }) {
+export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose }) {
   return html`<div class="layer-panel float-panel" role="dialog" aria-label="Map layers">
     <header><h3>Map overlays</h3><${IconButton} icon="x" label="Close overlays" onClick=${onClose} /></header>
     ${metrics.length > 0 && html`<p class="panel-sub">Indicator</p>`}
@@ -47,35 +47,40 @@ export function LayerPanel({ layers, onToggle, metric, metrics, onMetric, onClos
         ${METRICS[m].about && html`<small class="metric-about">${METRICS[m].about}</small>`}</button>`)}
     </div>
     <p class="panel-sub">Overlays</p>
-    ${LAYER_DEFS.map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
-    <p class="panel-foot">Drive-time areas appear around a selected community. Terrain relief is an illustrative elevation model.</p>
+    ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
+    <p class="panel-foot">${topic === 'healthcare' ? 'Drive-time areas appear around a selected community. ' : ''}Terrain relief is an illustrative elevation model.</p>
   </div>`;
 }
 
+// Only for layers with yearly data; each layer has its own range (single-year layers show no slider).
 export function TimeSlider({ year, onChange, metric }) {
   const [playing, setPlaying] = useState(false);
+  const tl = METRICS[metric]?.timeline;
+  const [start, now, end] = tl?.range || [YEARS.start, YEARS.now, YEARS.end];
   const yr = useRef(year); yr.current = year;
+  useEffect(() => { if (tl?.range && (year < start || year > end)) onChange(Math.min(end, Math.max(start, now))); }, [metric]);
   useEffect(() => {
     if (!playing) return;
     const t = setInterval(() => {
-      const next = yr.current >= YEARS.end ? YEARS.start : yr.current + 1;
+      const next = yr.current >= end ? start : yr.current + 1;
       onChange(next);
-      if (next === YEARS.end) setPlaying(false);
+      if (next === end) setPlaying(false);
     }, 650);
     return () => clearInterval(t);
-  }, [playing]);
-  const pct = ((year - YEARS.start) / (YEARS.end - YEARS.start)) * 100;
-  const nowPct = ((YEARS.now - YEARS.start) / (YEARS.end - YEARS.start)) * 100;
+  }, [playing, metric]);
+  if (!tl || tl.kind === 'single' || !tl.range) return null;
+  const pct = ((year - start) / (end - start)) * 100;
+  const nowPct = ((now - start) / (end - start)) * 100;
   return html`<div class="time-slider float-panel">
     <button class="icon-btn" aria-label=${playing ? 'Pause timeline' : 'Play timeline'} onClick=${() => setPlaying(!playing)}><${Icon} name=${playing ? 'pause' : 'play'} size=${18} /></button>
     <div class="ts-body">
-      <div class="ts-head"><label for="ts-year">Year</label><strong>${year}</strong>${year > YEARS.now && html`<em>Projection</em>`}
-        ${METRICS[metric]?.timeline?.kind === 'single' && html`<span class="ts-flat" title="This layer comes from one data year, so it does not change on the timeline. Try 65+ share or population density.">single-year layer</span>`}</div>
+      <div class="ts-head"><label for="ts-year">${tl.title}</label><strong>${year}</strong>${year > now && html`<em>Projection</em>`}</div>
       <div class="ts-track">
-        <span class="ts-proj" style=${`left:${nowPct}%`}></span>
-        <input id="ts-year" type="range" min=${YEARS.start} max=${YEARS.end} step="1" value=${year} style=${`--pct:${pct}%`} onInput=${e => onChange(+e.currentTarget.value)} />
+        ${now < end && html`<span class="ts-proj" style=${`left:${nowPct}%`}></span>`}
+        <input id="ts-year" type="range" min=${start} max=${end} step="1" value=${year} style=${`--pct:${pct}%`} onInput=${e => onChange(+e.currentTarget.value)} />
       </div>
-      <div class="ts-ticks"><span>${YEARS.start}</span><span>${YEARS.now}</span><span>${YEARS.end}</span></div>
+      <div class="ts-ticks"><span>${start}</span>${now < end && html`<span>${now}</span>`}<span>${end}</span></div>
+      <p class="ts-change">${tl.change}</p>
     </div>
   </div>`;
 }
@@ -88,13 +93,13 @@ export function Legend({ metric, model, year, note }) {
   const v = t => { const raw = dom.lo + (dom.hi - dom.lo) * t; return dom.log ? 10 ** raw : raw; };
   const stops = RAMPS[d.ramp];
   return html`<div class="legend float-panel" aria-label=${`Legend: ${d.label}`}>
-    <p class="legend-title">${d.label} <span>${tl?.kind === 'single' ? 'one data year' : `${year}${year > YEARS.now ? ' · projected' : ''}`}</span>
+    <p class="legend-title">${d.label} <span>${tl?.kind === 'single' || !tl?.range ? 'one data year' : `${year}${year > tl.range[1] ? ' · projected' : ''}`}</span>
       <button class="legend-info" aria-expanded=${String(info)} aria-label=${`What is ${d.label}?`} onClick=${() => setInfo(!info)}>i</button></p>
     ${info && html`<div class="legend-explain" role="note">
       <p>${d.about}</p>
       ${d.sense && html`<p class="small"><strong>Reading the colours:</strong> ${d.sense === 'need' ? 'brighter / warmer = more need (worse access).' : 'brighter = higher value.'}</p>`}
-      ${tl && tl.kind !== 'single' && html`<p class="small"><strong>Timeline:</strong> ${tl.note}. Years after ${YEARS.now} are a trend projection, not a forecast.</p>`}
-      ${tl?.kind === 'single' && html`<p class="small"><strong>Timeline:</strong> one data year, so it stays the same as you move the slider.</p>`}
+      ${tl?.range && html`<p class="small"><strong>Timeline:</strong> ${tl.note}.${tl.range[2] > tl.range[1] ? ` Years after ${tl.range[1]} are a trend projection, not a forecast.` : ''}</p>`}
+      ${(!tl || tl.kind === 'single') && html`<p class="small"><strong>Data year:</strong> this layer comes from a single data release, so there is no timeline for it.</p>`}
       ${d.source && html`<p class="small muted">Method: ${d.source}</p>`}
     </div>`}
     <div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>

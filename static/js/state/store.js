@@ -37,6 +37,9 @@ export const app = createStore({
   story: null, // analysis replay {resp, scenes, i, playing, auto}
   storyTopics: [], // topics the result on the map touches (sidebar highlight)
   reveal: 1, // 0..1 animated fill-in of the county layer
+  topicByStory: false, // one-shot: a replay changed topic, keep its layer
+  factTour: null, // {facts, i, playing}: stand-out facts across all analyses
+  mapAnalysis: null, // SubQ stats of the analysis whose result is on the map
   publicStatus: null, // last /api/public/status (shared by the strip, top bar and pop-up)
   panelOpen: true,
   panelTab: 'ask',         // 'ask' | 'profile'

@@ -4,8 +4,8 @@ import { boundsOf } from '../lib/geo.js';
 import { store as persist, todayISO } from '../lib/util.js';
 import { SEED_SAVED } from '../data/saved.js';
 import { topicById } from '../data/topics.js';
-import { YEARS } from '../data/model.js';
 import { buildStory, resultTopics, topicOfMetric } from './story.js';
+import { api } from '../services/http.js';
 
 export const mapApi = { current: null, model: null, geo: null };
 
@@ -17,7 +17,7 @@ export function fitFips(fips, opts) {
 // ---- Topic sync: the sidebar follows what is on the map (without a route change that would reset it).
 export function setTopicQuiet(topic) {
   if (app.get().route !== 'explore' || app.get().topic === topic) return;
-  app.set({ topic });
+  app.set({ topic, topicByStory: true }); // the Workspace topic effect keeps the layer this time
   history.replaceState(null, '', topic === 'explore' ? '#explore' : `#explore-${topic}`);
 }
 
@@ -37,6 +37,64 @@ export function animateReveal(ms = 1600) {
   revealRaf = requestAnimationFrame(step);
 }
 
+// ---- Public results (cached) and the SubQ stats shown under stand-out facts
+const resultCache = new Map();
+export function fetchPublicResult(id) {
+  if (!resultCache.has(id)) resultCache.set(id, api(`/public/results/${id}`).catch(e => { resultCache.delete(id); throw e; }));
+  return resultCache.get(id);
+}
+export function miniOf(r) {
+  if (!r) return null;
+  const c = r.context || {};
+  return { id: r.job_id ?? r.id ?? null, title: r.title, question: r.question,
+    prompt_tokens: c.prompt_tokens ?? r.prompt_tokens, reasoning_tokens: c.reasoning_tokens ?? r.reasoning_tokens,
+    latency_s: c.latency_s ?? r.latency_s };
+}
+
+// ---- Stand-out fact tour: every fact from every public analysis, newest first (title bar ◀ ▶).
+let factTimer = 0;
+const FACT_MS = 9000;
+export async function startFactTour({ play = false } = {}) {
+  let ft = app.get().factTour;
+  if (!ft) {
+    try {
+      const d = await api('/public/facts');
+      if (!d.standouts?.length) { toast('Stand-out facts appear here as public analyses finish'); return; }
+      ft = { facts: d.standouts, i: -1, playing: false };
+    } catch { toast('Could not load stand-out facts', 'warn'); return; }
+  }
+  app.set({ factTour: { ...ft, playing: play } });
+  return gotoFact(ft.i < 0 ? 0 : ft.i);
+}
+export async function gotoFact(i) {
+  clearTimeout(factTimer);
+  const ft = app.get().factTour;
+  if (!ft) return startFactTour();
+  const n = ft.facts.length;
+  const k = ((i % n) + n) % n;
+  const f = ft.facts[k];
+  app.set({ factTour: { ...ft, i: k } });
+  stopStory();
+  let r;
+  try { r = await fetchPublicResult(f.analysis.id); } catch { r = { ...f.analysis, metric: f.metric }; }
+  if (app.get().factTour?.i !== k) return; // the visitor moved on while it loaded
+  showStandout(r, f);
+  if (app.get().factTour?.playing) factTimer = setTimeout(() => gotoFact(k + 1), FACT_MS);
+}
+export const nextFact = () => (app.get().factTour ? gotoFact(app.get().factTour.i + 1) : startFactTour());
+export const prevFact = () => (app.get().factTour ? gotoFact(app.get().factTour.i - 1) : startFactTour());
+export function pauseFactTour() {
+  clearTimeout(factTimer);
+  const ft = app.get().factTour;
+  if (ft?.playing) app.set({ factTour: { ...ft, playing: false } });
+}
+export function playFactTour() {
+  const ft = app.get().factTour;
+  if (!ft) return startFactTour({ play: true });
+  app.set({ factTour: { ...ft, playing: true } });
+  return gotoFact(ft.i + 1);
+}
+
 // ---- Replays
 let sceneTimer = 0, yearTimer = 0;
 function clearTimers() { clearTimeout(sceneTimer); clearInterval(yearTimer); }
@@ -44,8 +102,8 @@ function clearTimers() { clearTimeout(sceneTimer); clearInterval(yearTimer); }
 function applyScene(resp, sc) {
   const cur = app.get();
   app.set({ highlights: sc.fips || [], highlightLabel: sc.label, highlightQuestion: resp.question || null, highlightNote: null,
-    metric: sc.metric, bivar: sc.bivar || null, year: sc.timeline ? YEARS.start : (resp.year || cur.year),
-    storyTopics: resultTopics(resp), layers: { ...cur.layers, choropleth: true, terrain: false } });
+    metric: sc.metric, bivar: sc.bivar || null, year: sc.timeline ? sc.timeline[0] : (resp.year || cur.year),
+    storyTopics: resultTopics(resp), mapAnalysis: miniOf(resp), layers: { ...cur.layers, choropleth: true, terrain: false } });
   setTopicQuiet(topicOfMetric(sc.bivar ? sc.bivar.x : sc.metric));
   if (sc.reveal) animateReveal();
   if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(1800);
@@ -53,7 +111,7 @@ function applyScene(resp, sc) {
   if (sc.timeline) {
     yearTimer = setInterval(() => {
       const y = app.get().year;
-      if (y >= YEARS.end) clearInterval(yearTimer); else app.set({ year: y + 1 });
+      if (y >= sc.timeline[1]) clearInterval(yearTimer); else app.set({ year: y + 1 });
     }, 520);
   }
 }
@@ -72,6 +130,7 @@ function runScene(i) {
 
 export function playStory(resp, { auto = false, start = 0 } = {}) {
   if (!resp) return;
+  pauseFactTour();
   app.set({ story: { resp, scenes: buildStory(resp), i: start, playing: true, auto } });
   runScene(start);
 }
@@ -102,7 +161,7 @@ export function showFindings(resp, finding) {
   const rel = resp.relationship;
   app.set({ highlights: fips, highlightLabel: finding ? finding.region : resp.title, highlightQuestion: resp.question || null, highlightNote: null, metric: rel ? rel.x : resp.metric, bivar: rel && !finding ? { x: rel.x, y: rel.y } : null, year: resp.year, layers: { ...app.get().layers, choropleth: true, terrain: false } });
   fitFips(fips, finding ? { maxZoom: 7.2 } : { maxZoom: 5.2, pitch: 40 });
-  app.set({ storyTopics: resultTopics(resp) });
+  app.set({ storyTopics: resultTopics(resp), mapAnalysis: miniOf(resp) });
   setTopicQuiet(topicOfMetric(rel && !finding ? rel.x : resp.metric));
   animateReveal();
 }
@@ -111,13 +170,13 @@ export function showFindings(resp, finding) {
 export function showStandout(resp, st) {
   pauseStory();
   setTopicQuiet(topicOfMetric(st.metric));
-  app.set({ storyTopics: resultTopics(resp), highlights: st.fips, highlightLabel: st.title, highlightQuestion: resp.question || null,
+  app.set({ mapAnalysis: miniOf(resp), storyTopics: resultTopics(resp), highlights: st.fips, highlightLabel: st.title, highlightQuestion: resp.question || null,
     highlightNote: { fact: st.fact, why: st.why }, metric: st.metric, bivar: null, year: resp.year,
     layers: { ...app.get().layers, choropleth: true, terrain: false } });
   fitFips(st.fips, { maxZoom: st.fips.length === 1 ? 7.5 : 6.8, pitch: 45 });
 }
 
-export function clearHighlights() { stopStory(); app.set({ highlights: [], highlightLabel: null, highlightQuestion: null, highlightNote: null, bivar: null, storyTopics: [] }); }
+export function clearHighlights() { stopStory(); pauseFactTour(); app.set({ highlights: [], highlightLabel: null, highlightQuestion: null, highlightNote: null, bivar: null, storyTopics: [], mapAnalysis: null }); }
 
 export function selectCommunity(fips, { fly = true } = {}) {
   const s = app.get();

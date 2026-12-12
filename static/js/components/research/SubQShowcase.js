@@ -2,8 +2,9 @@
 import { html, useEffect, useState } from '../../lib/preact.js';
 import { useApp, closeModal, openModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
-import { playStory, showStandout, showFindings, mapApi } from '../../state/actions.js';
-import { fetchPublicResult, useTick, useCountUp, dur, tok, phaseName, TOK_PER_CHUNK } from './PublicStage.js';
+import { playStory, showStandout, showFindings, mapApi, miniOf } from '../../state/actions.js';
+import { fetchPublicResult, useTick, useCountUp, dur, tok, phaseName, TOK_PER_CHUNK, SubQMini } from './PublicStage.js';
+import { MiniMap } from './MiniMap.js';
 import { ScatterChart } from './ScatterChart.js';
 import { METRICS } from '../../data/topics.js';
 import { Icon } from '../ui/Icon.js';
@@ -115,7 +116,8 @@ function NowView({ st }) {
       <p class="sq-sub">${now ? 'What SubQ is reading' : 'A peek inside the package'} <small>· real lines, sampled</small></p>
       <pre>${[0, 1, 2, 3, 4, 5, 6, 7].map(k => tape[(off + k) % tape.length]).join('\n')}</pre></div>`}
 
-    ${pkg && html`<p class="sq-sub">Inside the package</p><${PackageBar} sections=${pkg.sections} total=${pkg.est_tokens} window=${pkg.window} />`}
+    ${pkg && html`<div class="sq-now-grid"><div><p class="sq-sub">Inside the package</p><${PackageBar} sections=${pkg.sections} total=${pkg.est_tokens} window=${pkg.window} /></div>
+      <div class="sq-map"><${MiniMap} metric="shortage" label="Every county in the package" /><p class="sq-map-cap">All ${fmt.int(rows('counties'))} counties are in SubQ’s context at once</p></div></div>`}
     ${st.facts?.length > 0 && html`<button class="sq-fact" onClick=${() => openModal('facts')}><span>Did you know?</span> ${st.facts[Math.floor(slide / 3) % st.facts.length]} <em>More facts →</em></button>`}
   </section>`;
 }
@@ -123,12 +125,18 @@ function NowView({ st }) {
 function Report({ id }) {
   const [r, setR] = useState(null);
   const [err, setErr] = useState(false);
+  const [focus, setFocus] = useState(null);
   useEffect(() => { fetchPublicResult(id).then(setR, () => setErr(true)); }, [id]);
   if (err) return html`<p class="muted">This analysis is no longer available.</p>`;
   if (!r) return html`<p class="muted">Loading the report…</p>`;
   const c = r.context || {};
   const go = fn => { closeModal(); fn(); };
-  return html`<article class="sq-report">
+  const rel = r.relationship;
+  const view = focus || { metric: rel ? rel.x : r.metric, bivar: rel ? { x: rel.x, y: rel.y } : null, fips: r.flagged || [], zoom: false,
+    label: `${METRICS[rel ? rel.x : r.metric]?.label || 'Result'}${rel ? ` × ${METRICS[rel.y]?.label}` : ''} · ${(r.flagged || []).length} counties flagged`,
+    open: () => showFindings(r) };
+  return html`<div class="sq-two">
+  <article class="sq-report">
     <p class="sq-kicker">Analysis report</p>
     <h2 class="sq-q">“${r.question || r.title}”</h2>
     <h3 class="sq-title">${r.title}</h3>
@@ -151,15 +159,28 @@ function Report({ id }) {
     <h4 class="sq-h">What came back</h4>
     <p class="resp-summary">${r.summary}</p>
     ${r.standouts?.length > 0 && html`<p class="sq-sub">Stand-out facts</p>
-      <ol class="standouts">${r.standouts.map((s, i) => html`<li><button class="standout" onClick=${() => go(() => showStandout(r, s))}>
-        <span class="st-num">${i + 1}</span><span class="st-body"><strong>${s.title}</strong><span>${s.fact}</span><em>${s.why}</em></span>
+      <ol class="standouts">${r.standouts.map((s, i) => html`<li><button class=${`standout ${focus?.key === `s${i}` ? 'is-on' : ''}`}
+        onClick=${() => setFocus({ key: `s${i}`, metric: s.metric, fips: s.fips, zoom: true, label: s.title, open: () => showStandout(r, s) })}>
+        <span class="st-num">${i + 1}</span><span class="st-body"><strong>${s.title}</strong><span>${s.fact}</span>
+          <${SubQMini} a=${miniOf(r)} why=${s.why} compact link=${false} /></span>
         <${Icon} name="arrowR" size=${14} /></button></li>`)}</ol>`}
     ${r.relationship && mapApi.model && html`<p class="sq-sub">How ${METRICS[r.relationship.x]?.label} and ${METRICS[r.relationship.y]?.label} relate</p>
       <p>${r.relationship.summary}</p><${ScatterChart} model=${mapApi.model} rel=${r.relationship} year=${r.year} />`}
     <p class="sq-sub">Findings</p>
-    <ul class="sq-findings">${(r.findings || []).map(f => html`<li><button class="text-link" onClick=${() => go(() => showFindings(r, f))}><strong>${f.region}</strong> · ${f.title}</button><p>${f.text}</p></li>`)}</ul>
+    <ul class="sq-findings">${(r.findings || []).map((f, i) => html`<li class=${focus?.key === `f${i}` ? 'is-on' : ''}><button class="text-link"
+      onClick=${() => setFocus({ key: `f${i}`, metric: r.metric, fips: f.fips, zoom: true, label: `${f.region} · ${f.title}`, open: () => showFindings(r, f) })}><strong>${f.region}</strong> · ${f.title}</button><p>${f.text}</p></li>`)}</ul>
     ${r.transparency?.limitations?.length > 0 && html`<details class="sq-limits"><summary>Limitations</summary><ul>${r.transparency.limitations.map(l => html`<li>${l}</li>`)}</ul></details>`}
-  </article>`;
+  </article>
+  <aside class="sq-map">
+    <${MiniMap} metric=${view.metric} bivar=${view.bivar} highlights=${view.fips} focus=${view.zoom ? view.fips : []} year=${r.year || 2024} label=${view.label} />
+    <p class="sq-map-cap">${view.label}</p>
+    <p class="sq-map-hint">${focus ? 'Click another fact or finding to move this map.' : 'Click a stand-out fact or finding to zoom this map.'}</p>
+    <div class="sq-map-actions">
+      <button class="btn btn-primary btn-sm" onClick=${() => go(view.open)}>Open on the big map</button>
+      ${focus && html`<button class="btn btn-ghost btn-sm" onClick=${() => setFocus(null)}>Whole result</button>`}
+    </div>
+  </aside>
+  </div>`;
 }
 
 // Stand-out facts from every public analysis, plus facts from the data itself.
@@ -175,8 +196,7 @@ export function FactsView() {
           <span class="fact-topic">${f.topic}</span>
           <strong>${f.title}</strong>
           <span class="fact-text">${f.fact}</span>
-          <em>${f.why}</em>
-          <span class="fact-from">From: ${f.analysis.title || f.analysis.question}</span>
+          <${SubQMini} a=${f.analysis} why=${f.why} compact link=${false} />
           <span class="fact-go">Show on map <${Icon} name="arrowR" size=${13} /></span>
         </button>`)}</div>`}
   </div>`;

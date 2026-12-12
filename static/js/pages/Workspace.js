@@ -2,16 +2,16 @@
 import { html, useEffect, useMemo, useRef, useState } from '../lib/preact.js';
 import { useApp, app, toast, openModal } from '../state/store.js';
 import { useServices } from '../state/services.js';
-import { mapApi, selectCommunity, clearHighlights, fitFips, pauseStory, animateReveal } from '../state/actions.js';
+import { mapApi, selectCommunity, clearHighlights, fitFips, pauseStory, pauseFactTour, animateReveal } from '../state/actions.js';
 import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
 import { initials } from '../components/ui/chrome.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
 import { countyLayer, outlineLayer, terrainLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer } from '../components/map/layers.js';
-import { NavControls, LevelSwitch, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } from '../components/map/controls.js';
+import { NavControls, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
-import { PublicStage, AnalysisHeadline, useTick } from '../components/research/PublicStage.js';
+import { PublicStage, TitleBar, SubQMini } from '../components/research/PublicStage.js';
 import { RAMPS } from '../data/topics.js';
 import { ramp } from '../lib/util.js';
 import { CONFIG } from '../services/config.js';
@@ -31,6 +31,7 @@ export function Workspace() {
   const [api, setApi] = useState(null);
   const [cam, setCam] = useState({ bearing: VIEWS.national.bearing, pitch: VIEWS.national.pitch, zoom: 3.5 });
   const [layerOpen, setLayerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [panelW, setPanelW] = useState(() => Math.round(Math.min(560, Math.max(380, window.innerWidth * 0.3))));
   const [mobileSheet, setSheet] = useState(false);
   const topic = topicById(s.topic);
@@ -38,9 +39,12 @@ export function Workspace() {
 
   // Topic → default metric
   useEffect(() => {
-    // Keep the layer a replay or result put on the map; otherwise use the topic's headline layer.
+    // A replay or fact tour switched topic to match its layer: keep that layer.
     const a = app.get();
-    if (!topic.metrics.includes(a.metric) && !a.story && !a.highlights.length) app.set({ metric: topic.metrics[0], bivar: null });
+    if (a.topicByStory) { app.set({ topicByStory: false }); return; }
+    // The visitor picked a topic: show that topic's own layers.
+    pauseStory();
+    if (!topic.metrics.includes(a.metric) || a.bivar) { app.set({ metric: topic.metrics[0], bivar: null }); animateReveal(); }
   }, [s.topic]);
 
   const selectedC = s.selected ? model.byFips.get(s.selected) : null;
@@ -50,8 +54,8 @@ export function Workspace() {
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
     if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.05, 2 ** (3.8 - cam.zoom))) }));
     if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
-    if (s.layers.drivetime && selectedC) out.push(drivetimeLayer({ county: selectedC }));
-    if (s.layers.facilities) out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
+    if (s.layers.drivetime && selectedC && s.topic === 'healthcare') out.push(drivetimeLayer({ county: selectedC }));
+    if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
     if (s.highlights.length) out.push(outlineLayer({ geo: geo.geo, fips: s.highlights, color: [242, 176, 69], width: 1, id: 'hl-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
@@ -61,7 +65,7 @@ export function Workspace() {
     if (cc) labels.push({ position: [cc.lon, cc.lat, 4000], text: `${cc.name}, ${cc.st}`, offset: [0, -26] });
     if (labels.length) out.push(labelLayer({ items: labels, size: 14 }));
     return out;
-  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, cam.zoom]);
+  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, s.topic, cam.zoom]);
 
   const onClick = info => {
     if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
@@ -137,20 +141,21 @@ export function Workspace() {
       </div>
     </aside>
 
-    <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') pauseStory(); }} onWheel=${e => { if (e.target.tagName === 'CANVAS') pauseStory(); }}>
+    <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); } }} onWheel=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); } }}>
       <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} onClick=${onClick} getTooltip=${getTooltip}
         onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); }}
         onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4; setCam(c => (c.bearing === m.getBearing() && c.pitch === m.getPitch() && c.zoom === z ? c : { bearing: m.getBearing(), pitch: m.getPitch(), zoom: z })); }} />
 
-      <div class="ws-topbar">
+      ${CONFIG.research === 'live' && html`<${TitleBar} topicName=${topic.name} />`}
+      <div class=${`ws-topbar ${CONFIG.research === 'live' ? 'is-row2' : ''}`}>
         <a class="ws-mobile-home" href="#home" aria-label="verybiggis home"><${Logo} size=${28} withName=${false} /></a>
         <${LayerChips} topic=${topic} metric=${s.metric} bivar=${s.bivar} />
-        <${GeoSearch} service=${geo} onPick=${onPick} />
-        <${LevelSwitch} level=${s.level} onChange=${setLevel} canDrill=${!!s.selected} />
-        <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)} title="Map overlays: facilities, terrain, boundaries"><${Icon} name="layers" size=${17} /><span>Overlays</span></button>
-        <${TopActions} />
+        <div class="tb-tools">
+          <button class=${`icon-btn tool-btn ${searchOpen ? 'is-active' : ''}`} aria-label="Find a county or state" aria-expanded=${String(searchOpen)} onClick=${() => setSearchOpen(!searchOpen)}><${Icon} name="search" size=${18} /></button>
+          ${searchOpen && html`<div class="search-pop float-panel"><${GeoSearch} service=${geo} onPick=${r => { setSearchOpen(false); onPick(r); }} /></div>`}
+          <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)} title="Map overlays"><${Icon} name="layers" size=${17} /><span>Overlays</span></button>
+        </div>
       </div>
-      ${CONFIG.research === 'live' && html`<${AnalysisHeadline} />`}
 
       <div class="ws-left-stack">
       ${CONFIG.research === 'live' && html`<${PublicStage} />`}
@@ -158,12 +163,12 @@ export function Workspace() {
         <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
           <span class="hl-what">Showing <strong>${s.highlightLabel}</strong>${s.highlights.length ? ` · ${s.highlights.length} ${s.highlights.length === 1 ? 'county' : 'counties'}` : ''}</span>
           ${s.highlightNote && html`<span class="hl-note"><span class="hl-fact">${s.highlightNote.fact}</span>
-            ${s.highlightNote.why && html`<span class="hl-why"><strong>Why it stands out:</strong> ${s.highlightNote.why}</span>`}</span>`}</span>
+            <${SubQMini} a=${s.mapAnalysis} why=${s.highlightNote.why} compact /></span>`}</span>
         <button class="text-link small" onClick=${clearHighlights}>Clear</button></div>`}
       </div>
       ${s.comparePick && html`<div class="hl-banner float-panel is-pick"><${Icon} name="columns" size=${16} /><span>Click a second community to compare</span><button class="text-link small" onClick=${() => app.set({ comparePick: false })}>Cancel</button></div>`}
 
-      ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[]}
+      ${layerOpen && html`<${LayerPanel} topic=${s.topic} layers=${s.layers} metric=${s.metric} metrics=${[]}
         onMetric=${m => { app.set({ metric: m, bivar: null }); animateReveal(); }} onClose=${() => setLayerOpen(false)}
         onToggle=${(id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain' && v) api?.setPitch(60); }} />`}
 
@@ -219,17 +224,3 @@ function LayerChips({ topic, metric, bivar }) {
   </div>`;
 }
 
-// Live / Analyses / Facts: the doors into the SubQ pop-ups.
-function TopActions() {
-  useTick();
-  const st = useApp(x => x.publicStatus);
-  const now = st?.now?.[0];
-  const waiting = st?.line?.length || 0;
-  return html`<div class="top-actions">
-    <button class=${`ta ta-live ${now ? 'is-live' : ''}`} onClick=${() => openModal('subq', { tab: 'now' })}
-      title=${now ? `SubQ is analysing: ${now.question}` : 'What SubQ reads for every question'}>
-      <span class=${`ps-dot ${now ? 'is-live' : ''}`}></span>${now ? 'Live' : 'SubQ'}${waiting > 0 ? html`<em>${waiting} waiting</em>` : ''}</button>
-    <button class="ta" onClick=${() => openModal('subq', { tab: 'past' })}><${Icon} name="clock" size=${16} />Analyses</button>
-    <button class="ta" onClick=${() => openModal('facts')}><${Icon} name="spark" size=${16} />Facts</button>
-  </div>`;
-}

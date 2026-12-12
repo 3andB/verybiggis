@@ -85,4 +85,4 @@ def test_history_and_facts_have_no_private_fields():
         assert set(f) == {"standouts", "data"}
         for st in f["standouts"]:
             assert set(st) == {"title", "fact", "why", "fips", "metric", "topic", "analysis"}
-            assert set(st["analysis"]) == {"id", "title", "question"}
+            assert set(st["analysis"]) == {"id", "title", "question", "prompt_tokens", "reasoning_tokens", "latency_s", "topics"}

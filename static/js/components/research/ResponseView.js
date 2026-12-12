@@ -4,9 +4,10 @@ import { Icon } from '../ui/Icon.js';
 import { ContextMeter } from './ContextMeter.js';
 import { BarRows } from '../charts/charts.js';
 import { ScatterChart } from './ScatterChart.js';
+import { SubQMini } from './PublicStage.js';
 import { METRICS } from '../../data/topics.js';
 import { openModal } from '../../state/store.js';
-import { playStory, showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
+import { miniOf, playStory, showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
 
 export function ResponseView({ r, onAsk }) {
   const [activeFinding, setActive] = useState(null);
@@ -36,7 +37,7 @@ export function ResponseView({ r, onAsk }) {
           onClick=${() => { setActiveSt(i); showStandout(r, st); }} aria-label=${`Show on the map: ${st.title}`}>
           <span class="st-num">${i + 1}</span>
           <span class="st-body"><strong>${st.title}</strong><span>${st.fact}</span>
-            ${activeSt === i && st.why && html`<em>${st.why}</em>`}</span>
+            ${!r.simulated && html`<${SubQMini} a=${miniOf(r)} why=${st.why} compact link=${false} />`}</span>
           <${Icon} name="arrowR" size=${14} />
         </button></li>`)}</ol>
     </section>`}
