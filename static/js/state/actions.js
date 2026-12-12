@@ -9,8 +9,21 @@ import { api } from '../services/http.js';
 
 export const mapApi = { current: null, model: null, geo: null };
 
+// Alaska and Hawaii sit far from the lower 48: when most of the counties shown are in one of them,
+// frame that state rather than a box spanning the whole Pacific.
+function focusFips(fips) {
+  const list = (fips || []).filter(Boolean);
+  if (list.length < 2) return list;
+  for (const st of ['02', '15']) {
+    const inSt = list.filter(f => f.startsWith(st));
+    if (inSt.length && inSt.length * 2 >= list.length) return inSt;
+  }
+  const rest = list.filter(f => !f.startsWith('02') && !f.startsWith('15'));
+  return rest.length ? rest : list;
+}
+
 export function fitFips(fips, opts) {
-  const b = boundsOf(mapApi.model, fips);
+  const b = boundsOf(mapApi.model, focusFips(fips));
   if (b) mapApi.current?.fitBounds(b, opts);
 }
 

@@ -87,7 +87,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
         st.current.raf = requestAnimationFrame(loop);
       },
       flyTo: (opts) => map.flyTo({ essential: true, duration: 1800, curve: 1.5, ...opts }),
-      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: { top: 90, bottom: 110, left: 60, right: 60 }, maxZoom: 9, duration: 1700, pitch: 45, essential: true, ...opts }),
+      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: overlayPadding(map), maxZoom: 9, duration: 1700, pitch: 45, essential: true, ...opts }),
       zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
       resetNorth: () => map.easeTo({ bearing: 0, pitch: 0, duration: 700 }),
       setPitch: p => map.easeTo({ pitch: p, duration: 800 }),
@@ -154,6 +154,26 @@ function applyTerrain(map, on) {
     map.removeSource('dem-shade');
     map.removeSource('dem');
   }
+}
+
+// Room taken by the floating panels over the map (title rows, caption strip, right column, bottom controls),
+// so a fitted place lands in the open part of the map, not underneath a panel.
+function overlayPadding(map) {
+  const box = map.getContainer().getBoundingClientRect();
+  const base = { top: 60, bottom: 60, left: 40, right: 40 };
+  const ws = map.getContainer().closest('.ws-map');
+  if (!ws || box.width < 700) return box.width < 700 ? { top: 120, bottom: 140, left: 16, right: 16 } : { top: 90, bottom: 110, left: 60, right: 60 };
+  const r = sel => { const el = ws.querySelector(sel); if (!el || !el.offsetParent) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? b : null; };
+  const top = r('.ws-topbar'), left = r('.ws-left-stack'), right = r('.ws-right-stack'), bottom = r('.ws-bottom');
+  const p = { ...base };
+  if (top) p.top = Math.max(p.top, top.bottom - box.top + 24);
+  if (left && left.height > 80) p.left = Math.max(p.left, left.right - box.left + 24);
+  if (right && right.height > 80) p.right = Math.max(p.right, box.right - right.left + 24);
+  if (bottom) p.bottom = Math.max(p.bottom, box.bottom - bottom.top + 20);
+  // Never squeeze the open area below a third of the map.
+  if (p.left + p.right > box.width * 0.66) { const k = (box.width * 0.66) / (p.left + p.right); p.left *= k; p.right *= k; }
+  if (p.top + p.bottom > box.height * 0.6) { const k = (box.height * 0.6) / (p.top + p.bottom); p.top *= k; p.bottom *= k; }
+  return p;
 }
 
 function homePadding(map) {
