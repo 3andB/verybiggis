@@ -426,14 +426,14 @@
 .lc-step .icon-btn.is-on{background:rgba(95,220,211,.2);color:var(--teal-300)}
 
 /* Bottom-left: overlays button above the legend */
-.ws-bottom{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.ws-bottom{display:flex;flex-direction:column;align-items:flex-start;gap:8px;left:84px!important}
 .ws-bottom .layers-btn{background:var(--surface);border:1px solid var(--line-strong);backdrop-filter:blur(14px)}
-.ws-bottom ~ .layer-panel,.layer-panel.float-panel{top:auto;bottom:150px;left:72px;right:auto}
+.ws-bottom ~ .layer-panel,.layer-panel.float-panel{top:auto;bottom:150px;left:84px;right:auto}
 .layer-panel.is-inline{position:static;width:auto;max-height:none;padding:6px 0;animation:none}
 
 /* Compass rose */
 .ws-right-tools{display:flex;flex-direction:column;align-items:center;gap:10px}
-.compass-rose{width:76px;height:76px;padding:0;border:0;background:none;cursor:pointer;filter:drop-shadow(0 4px 14px rgba(0,0,0,.55))}
+.compass-rose{width:58px;height:58px;padding:0;border:0;background:none;cursor:pointer;filter:drop-shadow(0 4px 14px rgba(0,0,0,.55))}
 .compass-rose svg{width:100%;height:100%;transition:transform .25s linear}
 .cr-ring{fill:rgba(8,16,30,.72);stroke:rgba(142,234,227,.45);stroke-width:1.2}
 .cr-ring2{fill:none;stroke:rgba(142,234,227,.18);stroke-width:.8}

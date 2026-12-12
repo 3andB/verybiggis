@@ -50,6 +50,7 @@ export const LAYER_DEFS = [
   { id: 'drivetime', label: 'Drive-time areas', icon: 'route', topics: ['healthcare'] },
   { id: 'plants', label: 'Power plants (EIA)', icon: 'bolt', topics: ['energy'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
+  { id: 'labels', label: 'Place labels (states, cities)', icon: 'pin' },
   { id: 'terrain', label: '3D terrain relief', icon: 'mountain' },
 ];
 

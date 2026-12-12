@@ -24,7 +24,7 @@ export const app = createStore({
   topic: 'explore',
   metric: 'density',
   year: 2024,
-  layers: { choropleth: true, extrude: true, heatmap: false, facilities: false, boundaries: true, drivetime: false, terrain: false, neighborhood: false, plants: true },
+  layers: { choropleth: true, extrude: true, heatmap: false, facilities: false, boundaries: true, drivetime: false, terrain: false, neighborhood: false, plants: true, labels: true },
   level: 'national',
   selected: null,          // fips of selected community
   compareWith: null,       // fips of comparison community

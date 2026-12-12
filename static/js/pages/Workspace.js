@@ -63,7 +63,7 @@ export function Workspace() {
     if (s.highlights.length) out.push(outlineLayer({ geo: geo.geo, fips: s.highlights, color: [242, 176, 69], width: 1, id: 'hl-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
-    out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
+    if (s.layers.labels) out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
     const labels = [];
     if (selectedC) labels.push({ position: [selectedC.lon, selectedC.lat, 4000], text: `${selectedC.name}, ${selectedC.st}`, offset: [0, -26] });
     const cc = s.compareWith && model.byFips.get(s.compareWith);
