@@ -12,7 +12,6 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import requests
 from sqlalchemy import text
 
 from extensions import db
@@ -90,11 +89,6 @@ class ExportClient:
             on_poll and on_poll(job)
         return job
 
-    def _granted(self, job_id, file_id):
-        ref = self._request("POST", f"/v1/export/context/{job_id}/download-reference", "download reference",
-                            json={"file_id": file_id}).json()
-        return _granted_get(ref)
-
     def manifest(self, job_id):
         """Read every manifest page; datasets are concatenated, files come with the pages."""
         offset, datasets, page = 0, [], {}
@@ -110,13 +104,8 @@ class ExportClient:
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / Path(file["file_id"]).name
         digest = hashlib.sha256()
-        try:
-            r = self._request("GET", f"/v1/export/context/{job_id}/files/{file['file_id']}", "download file",
-                              stream=True, timeout=300)
-        except ExportError as exc:
-            if exc.status != 403:
-                raise
-            r = self._granted(job_id, file["file_id"])
+        r = self._request("GET", f"/v1/export/context/{job_id}/files/{file['file_id']}", "download file",
+                          stream=True, timeout=300)
         with r, open(path, "wb") as out:
             for chunk in r.iter_content(65536):
                 out.write(chunk)
@@ -125,20 +114,6 @@ class ExportClient:
             path.unlink(missing_ok=True)
             raise ExportError("download file", 200, f"sha256 mismatch for {file['file_id']}")
         return path
-
-
-def _granted_get(ref):
-    """Follow a one-use download reference: its private header goes only to the returned GeoAmCan URL."""
-    if not ref.get("url", "").startswith(BASE_URL + "/"):
-        raise ExportError("download file", 0, "download reference points outside GeoAmCan")
-    r = requests.get(ref["url"], headers=ref.get("headers") or {}, stream=True, timeout=300)
-    if r.status_code >= 400:
-        try:
-            body = r.json()
-        except ValueError:
-            body = r.text
-        raise ExportError("download file (grant)", r.status_code, _sanitize(body))
-    return r
 
 
 def _safe_unzip(zpath: Path, dest: Path):

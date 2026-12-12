@@ -4,6 +4,7 @@ The package is deterministic per snapshot, so the large static prefix is identic
 across questions; only the short conversation tail changes.
 """
 import os
+import random
 import threading
 
 from sqlalchemy import func
@@ -182,9 +183,14 @@ def get_package(snap: ContextSnapshot):
         sections.remove(sec)
     body = "\n\n".join(f"## {s['key']} ({s['rows']:,} rows)\n{s['text']}" for s in sections)
     text = head + "\n\n" + body
+    rnd = random.Random(snap.id)
     for s in sections:
         s["chars"] = len(s["text"])
         s["est_tokens"] = int(s["chars"] / cpt)
+        lines = s["text"].split("\n")
+        body_lines = [ln for ln in lines[1:] if ln and not ln.startswith("@")]
+        # Literal lines of the package, shown publicly as "what SubQ is reading".
+        s["sample"] = {"header": lines[0], "lines": rnd.sample(body_lines, min(12, len(body_lines)))}
         del s["text"]
     pkg = {
         "snapshot_id": snap.id, "text": text, "chars": len(text),

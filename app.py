@@ -88,6 +88,13 @@ def build_health_context(states):
     Builder(states=[s.strip() for s in states.split(",") if s.strip()] or None, echo=click.echo).build()
 
 
+@app.cli.command("build-health-series")
+def build_health_series():
+    """Attach yearly county population series (2010-2025) to the latest snapshot."""
+    from health_series import build_series
+    build_series(echo=click.echo)
+
+
 @app.cli.command("geoamcan-export-check")
 @click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
 @click.option("--datasets", default="acs")

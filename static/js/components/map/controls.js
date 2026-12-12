@@ -43,7 +43,8 @@ export function LayerPanel({ layers, onToggle, metric, metrics, onMetric, onClos
     <p class="panel-sub">Indicator</p>
     <div class="metric-list">
       ${metrics.map(m => html`<button class=${`metric-opt ${m === metric ? 'is-on' : ''}`} aria-pressed=${String(m === metric)} onClick=${() => onMetric(m)}>
-        <i style=${`background:linear-gradient(90deg,${RAMPS[METRICS[m].ramp].map(rgb).join(',')})`}></i>${METRICS[m].label}</button>`)}
+        <i style=${`background:linear-gradient(90deg,${RAMPS[METRICS[m].ramp].map(rgb).join(',')})`}></i>${METRICS[m].label}
+        ${METRICS[m].about && html`<small class="metric-about">${METRICS[m].about}</small>`}</button>`)}
     </div>
     <p class="panel-sub">Layers</p>
     ${LAYER_DEFS.map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
@@ -51,7 +52,7 @@ export function LayerPanel({ layers, onToggle, metric, metrics, onMetric, onClos
   </div>`;
 }
 
-export function TimeSlider({ year, onChange }) {
+export function TimeSlider({ year, onChange, metric }) {
   const [playing, setPlaying] = useState(false);
   const yr = useRef(year); yr.current = year;
   useEffect(() => {
@@ -68,7 +69,8 @@ export function TimeSlider({ year, onChange }) {
   return html`<div class="time-slider float-panel">
     <button class="icon-btn" aria-label=${playing ? 'Pause timeline' : 'Play timeline'} onClick=${() => setPlaying(!playing)}><${Icon} name=${playing ? 'pause' : 'play'} size=${18} /></button>
     <div class="ts-body">
-      <div class="ts-head"><label for="ts-year">Year</label><strong>${year}</strong>${year > YEARS.now && html`<em>Projection</em>`}</div>
+      <div class="ts-head"><label for="ts-year">Year</label><strong>${year}</strong>${year > YEARS.now && html`<em>Projection</em>`}
+        ${METRICS[metric]?.timeline?.kind === 'single' && html`<span class="ts-flat" title="This layer comes from one data year, so it does not change on the timeline. Try 65+ share or population density.">single-year layer</span>`}</div>
       <div class="ts-track">
         <span class="ts-proj" style=${`left:${nowPct}%`}></span>
         <input id="ts-year" type="range" min=${YEARS.start} max=${YEARS.end} step="1" value=${year} style=${`--pct:${pct}%`} onInput=${e => onChange(+e.currentTarget.value)} />
@@ -80,11 +82,21 @@ export function TimeSlider({ year, onChange }) {
 
 export function Legend({ metric, model, year, note }) {
   const d = METRICS[metric];
+  const [info, setInfo] = useState(false);
+  const tl = d.timeline;
   const dom = model.domains[metric];
   const v = t => { const raw = dom.lo + (dom.hi - dom.lo) * t; return dom.log ? 10 ** raw : raw; };
   const stops = RAMPS[d.ramp];
   return html`<div class="legend float-panel" aria-label=${`Legend: ${d.label}`}>
-    <p class="legend-title">${d.label} <span>${year}${year > YEARS.now ? ' · projected' : ''}</span></p>
+    <p class="legend-title">${d.label} <span>${tl?.kind === 'single' ? 'one data year' : `${year}${year > YEARS.now ? ' · projected' : ''}`}</span>
+      <button class="legend-info" aria-expanded=${String(info)} aria-label=${`What is ${d.label}?`} onClick=${() => setInfo(!info)}>i</button></p>
+    ${info && html`<div class="legend-explain" role="note">
+      <p>${d.about}</p>
+      ${d.sense && html`<p class="small"><strong>Reading the colours:</strong> ${d.sense === 'need' ? 'brighter / warmer = more need (worse access).' : 'brighter = higher value.'}</p>`}
+      ${tl && tl.kind !== 'single' && html`<p class="small"><strong>Timeline:</strong> ${tl.note}. Years after ${YEARS.now} are a trend projection, not a forecast.</p>`}
+      ${tl?.kind === 'single' && html`<p class="small"><strong>Timeline:</strong> one data year, so it stays the same as you move the slider.</p>`}
+      ${d.source && html`<p class="small muted">Method: ${d.source}</p>`}
+    </div>`}
     <div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
     <div class="legend-scale"><span>${formatMetric(metric, v(0))}</span><span>${formatMetric(metric, v(0.5))}</span><span>${formatMetric(metric, v(1))}</span></div>
     <p class="legend-note">${note || (d.real ? `GeoAmCan data · snapshot ${d.vintage} · grey = no data` : 'Illustrative data')}</p>

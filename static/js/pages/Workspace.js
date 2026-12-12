@@ -10,6 +10,8 @@ import { MapView, VIEWS } from '../components/map/MapView.js';
 import { countyLayer, outlineLayer, terrainLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer } from '../components/map/layers.js';
 import { NavControls, LevelSwitch, LayerPanel, TimeSlider, Legend, GeoSearch, tooltipHTML } from '../components/map/controls.js';
 import { AskPanel } from '../components/research/AskPanel.js';
+import { PublicStage } from '../components/research/PublicStage.js';
+import { CONFIG } from '../services/config.js';
 import { CommunityProfile } from '../components/profile/CommunityProfile.js';
 import { TOPICS, METRICS, topicById } from '../data/topics.js';
 import { FACILITY_TYPES, value, population } from '../data/model.js';
@@ -149,10 +151,14 @@ export function Workspace() {
         <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)}><${Icon} name="layers" size=${17} /><span>Layers</span></button>
       </div>
 
+      <div class="ws-left-stack">
+      ${CONFIG.research === 'live' && s.topic === 'healthcare' && html`<${IntroCard} />`}
+      ${CONFIG.research === 'live' && html`<${PublicStage} />`}
       ${s.highlightLabel && html`<div class=${`hl-banner float-panel ${s.highlightQuestion ? 'has-q' : ''}`}><span class="dot-warm"></span>
         <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
           <span class="hl-what">Showing <strong>${s.highlightLabel}</strong>${s.highlights.length ? ` · ${s.highlights.length} ${s.highlights.length === 1 ? 'county' : 'counties'}` : ''}</span></span>
         <button class="text-link small" onClick=${clearHighlights}>Clear</button></div>`}
+      </div>
       ${s.comparePick && html`<div class="hl-banner float-panel is-pick"><${Icon} name="columns" size=${16} /><span>Click a second community to compare</span><button class="text-link small" onClick=${() => app.set({ comparePick: false })}>Cancel</button></div>`}
 
       ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[...new Set([...topic.metrics, 'density', 'share65', 'poverty', 'shortage'])]}
@@ -164,7 +170,7 @@ export function Workspace() {
       </div>
       <div class="ws-bottom">
         <${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Terrain relief shown · illustrative' : undefined} />
-        <${TimeSlider} year=${s.year} onChange=${y => app.set({ year: y })} />
+        <${TimeSlider} year=${s.year} metric=${s.metric} onChange=${y => app.set({ year: y })} />
       </div>
       ${!panelOpen && !s.mapFull && html`<button class="panel-reopen btn btn-primary" onClick=${() => { app.set({ panelOpen: true }); setTimeout(() => api?.resize(), 50); }}><${Icon} name="spark" size=${18} /><span>Ask verybiggis</span></button>`}
       <button class="sheet-toggle btn btn-primary" onClick=${() => setSheet(!mobileSheet)} aria-expanded=${String(mobileSheet)}><${Icon} name=${mobileSheet ? 'chevD' : 'spark'} size=${18} /><span>${mobileSheet ? 'Show map' : showProfile ? 'Community profile' : 'Ask verybiggis'}</span></button>
@@ -184,4 +190,24 @@ export function Workspace() {
       </div>
     </aside>
   </div>`;
+}
+
+// One-time "what am I looking at?" card for the healthcare map.
+function IntroCard() {
+  const [open, setOpen] = useState(() => localStorage.getItem('vbg.intro') !== 'seen');
+  if (!open) return null;
+  const close = () => { localStorage.setItem('vbg.intro', 'seen'); setOpen(false); };
+  return html`<section class="intro-card float-panel" aria-label="What am I looking at?">
+    <h3>What am I looking at?</h3>
+    <p><strong>The map</strong> colours every U.S. county by the indicator you pick. The default, the <strong>Healthcare access gap</strong>,
+      scores how hard it is to reach care (0–100, higher = harder): too few primary-care doctors, distance to the nearest emergency
+      department, uninsured share, social vulnerability and federal shortage-area status, blended and ranked against every county.
+      Tap the <strong>i</strong> on the legend for any indicator’s definition and sources.</p>
+    <p><strong>Public analysis.</strong> Big questions go to SubQ Savant, which reads the whole national package — every county,
+      hospital, health center, nursing home and census tract, about 2.8 million tokens — in a single pass. One runs at a time, and
+      everyone sees the question, its progress and the results on the map.</p>
+    <p><strong>Your chat is private.</strong> Ask anything; quick answers come right back, and it will help you shape a question while SubQ is busy.</p>
+    <p><strong>The timeline</strong> (▶ at the bottom) plays population and 65+ share from 2010 to 2030; years after 2025 are a simple trend projection.</p>
+    <button class="btn btn-primary btn-sm" onClick=${close}>Got it</button>
+  </section>`;
 }

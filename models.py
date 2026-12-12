@@ -108,6 +108,9 @@ class ResearchRequest(db.Model):
     finished_at = db.Column(db.DateTime(timezone=True))
     # Queued: refreshed every few seconds by the waiting stream. Running: when SubQ work started.
     heartbeat_at = db.Column(db.DateTime(timezone=True))
+    progress = db.Column(db.JSON)   # live phase / reasoning / partial answer of a running job (public)
+    job = db.Column(db.JSON)        # what to run: public question + map context
+    attempts = db.Column(db.Integer, default=0)
     ip_hash = db.Column(db.String(64), nullable=False, index=True)
     question = db.Column(db.Text, nullable=False)
     cache_key = db.Column(db.String(64), nullable=False, index=True)

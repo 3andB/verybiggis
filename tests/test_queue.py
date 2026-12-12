@@ -1,4 +1,4 @@
-"""Public SubQ line: FIFO, one at a time, cooldown after the previous analysis; SubQ 429 retry."""
+"""Public analysis jobs: FIFO claim with cooldown, refine-in-line, recovery, public status privacy."""
 from datetime import timedelta
 
 import pytest
@@ -7,62 +7,97 @@ import research
 from extensions import db
 from models import ResearchRequest, utcnow
 
+TAG = "test-queue"
+
 
 @pytest.fixture
-def rows():
+def jobs(monkeypatch):
     from app import app
+    monkeypatch.setenv("RESEARCH_DISPATCHER", "0")
     with app.app_context():
+        busy = ResearchRequest.query.filter(ResearchRequest.status.in_(["running", "queued"]),
+                                            ResearchRequest.ip_hash != TAG).count()
+        if busy:
+            pytest.skip("live analyses in flight on this server")
         made = []
 
-        def add(status, **kw):
-            r = ResearchRequest(ip_hash="test-queue", question="q", cache_key="k", status=status,
-                                heartbeat_at=kw.pop("heartbeat_at", utcnow()), **kw)
+        def add(status, ip=TAG, **kw):
+            r = ResearchRequest(ip_hash=ip, question=kw.pop("question", "q"), cache_key=kw.pop("cache_key", "k"),
+                                status=status, heartbeat_at=kw.pop("heartbeat_at", utcnow()), **kw)
             db.session.add(r)
             db.session.commit()
             made.append(r.id)
             return r.id
-        # isolate from real traffic: pretend nothing else exists by filtering on our ids via monkeypatched cooldown
+        add.made = made
         yield add
-        ResearchRequest.query.filter(ResearchRequest.id.in_(made)).delete(synchronize_session=False)
+        ResearchRequest.query.filter((ResearchRequest.id.in_(made)) | (ResearchRequest.ip_hash == TAG)) \
+            .delete(synchronize_session=False)
         db.session.commit()
 
 
-def _free_line():
-    """Skip if real analyses are in flight on this server (the queue is global)."""
-    busy = ResearchRequest.query.filter(ResearchRequest.status.in_(["running", "queued"]),
-                                        ResearchRequest.ip_hash != "test-queue",
-                                        ResearchRequest.heartbeat_at >= utcnow() - research.STALE_AFTER).count()
-    if busy:
-        pytest.skip("live analyses in flight")
-
-
-def test_fifo_one_at_a_time(rows, monkeypatch):
+def test_claims_fifo_one_at_a_time(jobs, monkeypatch):
     monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
-    _free_line()
-    a, b = rows("queued"), rows("queued")
-    assert research._queue_state(b)[0] is False          # b waits behind a
-    assert research._queue_state(a)[0] is True            # a starts
-    started, position, _, _ = research._queue_state(b)
-    assert not started and position == 1                  # a is running
+    a, b = jobs("queued"), jobs("queued")
+    assert research._claim() == a
+    assert research._claim() is None                      # a is running: no second slot
     db.session.execute(db.text("UPDATE research_requests SET status='done', finished_at=now() WHERE id=:i"), {"i": a})
     db.session.commit()
-    assert research._queue_state(b)[0] is True
+    assert research._claim() == b
 
 
-def test_cooldown_after_previous_analysis(rows, monkeypatch):
+def test_cooldown_after_previous_analysis(jobs, monkeypatch):
     monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(seconds=120))
-    _free_line()
-    rows("done", context_chars=1, finished_at=utcnow() - timedelta(seconds=30))
-    me = rows("queued")
-    started, _, _, cooldown = research._queue_state(me)
-    assert not started and 80 <= cooldown <= 90
+    jobs("done", context_chars=1, finished_at=utcnow() - timedelta(seconds=30))
+    jobs("queued")
+    assert research._claim() is None
+    assert research._cooldown_left(utcnow()) >= 80  # a real analysis that finished later only lengthens it
 
 
-def test_abandoned_queue_rows_do_not_block(rows, monkeypatch):
+def test_dead_worker_job_is_requeued_once(jobs, monkeypatch):
     monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
-    _free_line()
-    rows("queued", heartbeat_at=utcnow() - timedelta(minutes=5))   # closed tab
-    assert research._queue_state(rows("queued"))[0] is True
+    j = jobs("running", attempts=1, heartbeat_at=utcnow() - timedelta(minutes=5))
+    assert research._claim() == j                         # recovered, then claimed again
+    db.session.execute(db.text("UPDATE research_requests SET heartbeat_at=now() - interval '5 minutes' WHERE id=:i"),
+                       {"i": j})
+    db.session.commit()
+    research._claim()
+    assert db.session.get(ResearchRequest, j).status == "error"
+
+
+def test_refining_replaces_waiting_question_and_keeps_place(jobs, monkeypatch):
+    monkeypatch.setattr(research, "_cached", lambda key: None)
+    mode, first = research._enqueue(TAG, "Where are ERs far away?", 5, None, {})
+    mode2, second = research._enqueue(TAG, "Where are ERs over 40 miles away in the West?", 5, None, {})
+    jobs.made += [first]
+    assert (mode, mode2) == ("queued", "replaced") and first == second
+    assert db.session.get(ResearchRequest, first).question.endswith("in the West?")
+
+
+def test_identical_question_shares_job(jobs, monkeypatch):
+    monkeypatch.setattr(research, "_cached", lambda key: None)
+    _, a = research._enqueue(TAG, "Same question", 5, None, {})
+    mode, b = research._enqueue("someone-else", "Same question", 5, None, {})
+    jobs.made += [a]
+    assert mode == "shared" and a == b
+
+
+def test_public_status_has_no_private_fields(jobs):
+    from app import app
+    jobs("queued", question="Public question")
+    with app.test_client() as c:
+        body = c.get("/api/public/status").get_data(as_text=True)
+    assert "Public question" in body and TAG not in body and "ip_hash" not in body and "history" not in body
+
+
+def test_partial_answer_parsing():
+    p = research._partial('{"answerable":true,"title":"Far from care","summary":"…","findings":[{"region":"Alaska",'
+                          '"title":"x"},{"region":"Great Basin"')
+    assert p == {"title": "Far from care", "regions": ["Alaska", "Great Basin"]}
+
+
+def test_metric_fallback():
+    assert research._metric_for("Which counties are farthest from an ER?") == "drive"
+    assert research._metric_for("Where does America need more healthcare?") == "shortage"
 
 
 def test_subq_retries_429(monkeypatch):
@@ -72,7 +107,7 @@ def test_subq_retries_429(monkeypatch):
         def __init__(self, code): self.status_code, self.headers, self.text = code, {"Retry-After": "0"}, "busy"
         def close(self): pass
 
-    calls, waits = [], []
+    calls, events = [], []
 
     def post(*a, **kw):
         calls.append(1)
@@ -83,5 +118,5 @@ def test_subq_retries_429(monkeypatch):
     monkeypatch.setattr(subq_client.requests, "post", post)
     monkeypatch.setattr(subq_client.time, "sleep", lambda s: None)
     with pytest.raises(subq_client.SubQError, match="Could not reach"):
-        subq_client.chat_json([], {}, on_progress=lambda k, v: waits.append((k, v)))
-    assert len(calls) == 3 and ("waiting", 0) in waits
+        subq_client.chat_json([], {}, on_progress=lambda k, v: events.append((k, v)))
+    assert len(calls) == 3 and ("waiting", 0) in events

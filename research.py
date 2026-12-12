@@ -2,17 +2,17 @@
 import hashlib
 import json
 import os
-import queue
+import random
 import re
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from sqlalchemy import text
 
 from extensions import csrf, db
-from health_context import latest_snapshot
+from health_context import FORMULAS as HEALTH_FORMULAS, latest_snapshot
 from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, utcnow
 from research_context import DATASETS, get_package
 from openai_client import chat_json as openai_chat_json
@@ -93,7 +93,9 @@ Rules:
 - findings: 2-5 regional or thematic findings, each with the counties that support it (up to ~60 FIPS each).
   Write each text as 2-4 plain sentences with specific counties, figures and comparisons to national medians.
 - flagged: every county your answer highlights (up to ~400).
-- metric: the map layer that best shows your answer.
+- metric: the map layer that best shows your answer: distance / emergency care -> drive; doctors, clinicians or
+  provider supply -> providers; overall access or need -> shortage; older adults -> share65; poverty -> poverty;
+  insurance -> uninsured. Use density ONLY when the question is about where people live or population density.
 - stats: 3-4 headline numbers (value as a short display string). chart: 3-8 comparable rows, include a national
   median or average row when meaningful; value is numeric, display is formatted.
 - needs: concrete, practical needs the evidence points to. further: 3 good follow-up questions.
@@ -137,6 +139,19 @@ def _user_tail(question, ctx, history, pkg):
     return "\n\n".join(parts)
 
 
+_METRIC_WORDS = [("drive", r"\b(distance|far|miles|drive|travel|emergency|\ber\b|hospital)"),
+                 ("providers", r"\b(doctor|physician|clinician|provider|primary.care|pcp)"),
+                 ("uninsured", r"\b(insur|uninsur|coverage)"), ("share65", r"\b(older|elder|senior|65|aging|ageing)"),
+                 ("poverty", r"\b(poverty|poor|income)")]
+
+
+def _metric_for(question):
+    for metric, pat in _METRIC_WORDS:
+        if re.search(pat, question, re.I):
+            return metric
+    return "shortage"
+
+
 def _validate(raw, pkg, question, usage, model, latency_s):
     known = pkg["fips"]
 
@@ -158,6 +173,8 @@ def _validate(raw, pkg, question, usage, model, latency_s):
                          "fips": fips, "count": len(fips)})
     flagged = clean((raw.get("flagged") or []) + [x for f in findings for x in f["fips"]], 600)
     metric = raw.get("metric") if raw.get("metric") in LAYER_METRICS else "shortage"
+    if metric == "density" and not re.search(r"\b(density|dense|populat|where people live|crowd)", question, re.I):
+        metric = _metric_for(question)
     rows = []
     for r in (raw.get("chart") or {}).get("rows", [])[:10]:
         label = str(r.get("label", ""))
@@ -205,33 +222,260 @@ def _validate(raw, pkg, question, usage, model, latency_s):
     }
 
 
-def _run_research(app, row_id, messages, pkg, question, events: queue.Queue):
-    """Runs in a background thread; persists its own result so a closed tab still fills the cache."""
-    t0 = time.monotonic()
+# ---------------------------------------------------------------------------------------------
+# Public analysis jobs. A question that needs SubQ becomes a row in research_requests:
+# queued -> running -> done/error. A dispatcher thread in every web worker claims the next job
+# (FIFO, SUBQ_CONCURRENT at a time, SUBQ_COOLDOWN after the previous one) and runs it to the
+# end even if the asker leaves. Live progress is saved to the row, so the asker's stream, the
+# public stage and other workers all read the same state.
+
+RUN_HEARTBEAT = timedelta(seconds=90)
+QUEUE_EXPIRE = timedelta(hours=int(os.environ.get("SUBQ_QUEUE_EXPIRE_H", "2")))
+_PARTIAL_TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_PARTIAL_REGION = re.compile(r'"region"\s*:\s*"((?:[^"\\]|\\.)*)"')
+
+
+def _partial(text_):
+    """Title and finding regions from a JSON answer that is still being written."""
+    t = _PARTIAL_TITLE.search(text_)
+    return {"title": t.group(1)[:200] if t else None,
+            "regions": [m.group(1)[:80] for m in _PARTIAL_REGION.finditer(text_)][:8]}
+
+
+def _save_progress(row_id, progress):
+    db.session.execute(text("UPDATE research_requests SET progress=CAST(:p AS json), heartbeat_at=now() WHERE id=:i"),
+                       {"p": json.dumps(progress), "i": row_id})
+    db.session.commit()
+
+
+def _heartbeat(app, row_id, stop: threading.Event):
+    """Keeps a running job alive while SubQ prefills (no stream events for minutes)."""
     with app.app_context():
+        while not stop.wait(15):
+            try:
+                db.session.execute(text("UPDATE research_requests SET heartbeat_at=now() WHERE id=:i AND status='running'"),
+                                   {"i": row_id})
+                db.session.commit()
+            except Exception:  # noqa: BLE001
+                db.session.rollback()
+
+
+def _execute(app, row_id):
+    """Run one claimed job to completion; result or error is saved on the row."""
+    t0 = time.monotonic()
+    row = db.session.get(ResearchRequest, row_id)
+    job = row.job or {}
+    state = {"phase": "sending", "started": (row.heartbeat_at or utcnow()).isoformat(), "reasoning_chunks": 0,
+             "tokens": 0, "waiting": 0, "partial": {}}
+    stop = threading.Event()
+    threading.Thread(target=_heartbeat, args=(app, row_id, stop), daemon=True).start()
+    try:
+        pkg = get_package(db.session.get(ContextSnapshot, row.snapshot_id))
+        db.session.execute(text("UPDATE research_requests SET context_chars=:c WHERE id=:i"), {"c": pkg["chars"], "i": row_id})
+        _save_progress(row_id, state)
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": pkg["text"] + "\n\n" + _user_tail(job.get("question") or row.question,
+                                                                                   job.get("ctx") or {}, [], pkg)}]
+        last = [time.monotonic()]
+
+        def on_progress(kind, value):
+            if kind == "connected":
+                state["phase"] = "reading"
+            elif kind == "reasoning":
+                state["phase"], state["reasoning_chunks"] = "reasoning", value
+            elif kind == "first_token":
+                state["phase"] = "writing"
+            elif kind == "tokens":
+                state["tokens"] = value
+            elif kind == "content":
+                state["partial"] = _partial(value)
+            elif kind == "waiting":
+                state["waiting"] = value
+                state["phase"] = "waiting" if value else "sending"
+            if kind in ("connected", "first_token", "waiting") or time.monotonic() - last[0] > 2:
+                last[0] = time.monotonic()
+                _save_progress(row_id, state)
+
+        room = SUBQ_WINDOW - int(pkg["est_tokens"] * 1.02) - 20_000
+        raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
+                                      on_progress=on_progress)
+        state["phase"] = "validating"
+        _save_progress(row_id, state)
+        result = _validate(raw, pkg, row.question, usage, model, time.monotonic() - t0)
+        row = db.session.get(ResearchRequest, row_id)
+        row.status, row.result, row.finished_at = "done", result, utcnow()
+        row.prompt_tokens = usage.get("prompt_tokens")
+        row.completion_tokens = usage.get("completion_tokens")
+        row.reasoning_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        row.latency_ms = int((time.monotonic() - t0) * 1000)
+        row.progress = dict(state, phase="done")
+        db.session.commit()
+    except Exception as exc:  # noqa: BLE001 — every failure is reported on the row
+        app.logger.exception("Research job %s failed", row_id)
+        db.session.rollback()
+        row = db.session.get(ResearchRequest, row_id)
+        row.status, row.error, row.finished_at = "error", str(exc)[:4000], utcnow()
+        row.latency_ms = int((time.monotonic() - t0) * 1000)
+        db.session.commit()
+    finally:
+        stop.set()
+
+
+def _cooldown_left(now):
+    last_done = (db.session.query(db.func.max(ResearchRequest.finished_at))
+                 .filter(ResearchRequest.context_chars.isnot(None), ResearchRequest.status.in_(["done", "error"]))
+                 .scalar())
+    return max(0, round(((last_done + SUBQ_COOLDOWN) - now).total_seconds())) if last_done else 0
+
+
+def _recover(now):
+    """Jobs whose worker died go back in line once; very old queued jobs expire."""
+    for r in ResearchRequest.query.filter(ResearchRequest.status == "running",
+                                          ResearchRequest.heartbeat_at < now - RUN_HEARTBEAT):
+        if (r.attempts or 0) < 2:
+            r.status, r.progress = "queued", None
+        else:
+            r.status, r.error, r.finished_at = "error", "interrupted (server restarted)", now
+    ResearchRequest.query.filter(ResearchRequest.status == "queued", ResearchRequest.created_at < now - QUEUE_EXPIRE) \
+        .update({"status": "error", "error": "expired while waiting in line", "finished_at": now},
+                synchronize_session=False)
+
+
+def _claim():
+    """Under a transaction lock: claim the next queued job if a SubQ slot is free. Returns its id."""
+    db.session.execute(text("SELECT pg_advisory_xact_lock(724001)"))
+    now = utcnow()
+    _recover(now)
+    running = ResearchRequest.query.filter(ResearchRequest.status == "running",
+                                           ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT).count()
+    nxt = None
+    if running < SUBQ_CONCURRENT and _cooldown_left(now) == 0:
+        nxt = ResearchRequest.query.filter_by(status="queued").order_by(ResearchRequest.id).first()
+        if nxt:
+            nxt.status, nxt.heartbeat_at, nxt.attempts = "running", now, (nxt.attempts or 0) + 1
+            nxt.progress = {"phase": "sending", "started": now.isoformat()}
+    db.session.commit()
+    return nxt.id if nxt else None
+
+
+_dispatcher = {"started": False}
+_dispatcher_lock = threading.Lock()
+
+
+def _dispatch_loop(app):
+    time.sleep(random.uniform(0.5, 2.5))  # spread workers
+    while True:
+        rid = None
         try:
-            # No output cap beyond the model window: whatever the prompt leaves (minus a small margin).
-            room = SUBQ_WINDOW - int(pkg["est_tokens"] * 1.02) - 20_000
-            raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
-                                          on_progress=lambda k, v: events.put(("progress", k, v)))
-            result = _validate(raw, pkg, question, usage, model, time.monotonic() - t0)
-            row = db.session.get(ResearchRequest, row_id)
-            row.status, row.result, row.finished_at = "done", result, utcnow()
-            row.prompt_tokens = usage.get("prompt_tokens")
-            row.completion_tokens = usage.get("completion_tokens")
-            row.reasoning_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
-            row.latency_ms = int((time.monotonic() - t0) * 1000)
-            db.session.commit()
-            events.put(("result", result, None))
-        except Exception as exc:  # noqa: BLE001 — report every failure to the user and the log
-            app.logger.exception("Research request %s failed", row_id)
-            db.session.rollback()
-            row = db.session.get(ResearchRequest, row_id)
-            row.status, row.error, row.finished_at = "error", str(exc)[:4000], utcnow()
-            row.latency_ms = int((time.monotonic() - t0) * 1000)
-            db.session.commit()
-            msg = str(exc) if isinstance(exc, SubQError) else "Research could not be completed."
-            events.put(("error", msg, None))
+            with app.app_context():
+                rid = _claim()
+                if rid:
+                    _execute(app, rid)
+        except Exception:  # noqa: BLE001
+            app.logger.exception("Research dispatcher error")
+        finally:
+            if not rid:
+                time.sleep(2)
+
+
+@bp.before_app_request
+def _start_dispatcher():
+    if _dispatcher["started"] or os.environ.get("RESEARCH_DISPATCHER", "1") != "1":
+        return
+    with _dispatcher_lock:
+        if not _dispatcher["started"]:
+            _dispatcher["started"] = True
+            threading.Thread(target=_dispatch_loop, args=(current_app._get_current_object(),),
+                             daemon=True, name="subq-dispatcher").start()
+
+
+def _eta_s():
+    rows = (ResearchRequest.query.filter(ResearchRequest.status == "done", ResearchRequest.latency_ms.isnot(None),
+                                         ResearchRequest.context_chars.isnot(None))
+            .order_by(ResearchRequest.id.desc()).limit(5).all())
+    lat = sorted(r.latency_ms / 1000 for r in rows)
+    return round(lat[len(lat) // 2]) if lat else 480
+
+
+def _line_position(row):
+    ahead = ResearchRequest.query.filter(ResearchRequest.status == "queued", ResearchRequest.id < row.id).count()
+    running = ResearchRequest.query.filter(ResearchRequest.status == "running",
+                                           ResearchRequest.heartbeat_at >= utcnow() - RUN_HEARTBEAT).count()
+    return ahead + running
+
+
+def _elapsed_since(iso_or_dt):
+    if not iso_or_dt:
+        return 0
+    dt = datetime.fromisoformat(iso_or_dt) if isinstance(iso_or_dt, str) else iso_or_dt
+    return max(0, round((utcnow() - dt).total_seconds()))
+
+
+def _live_fields(row, eta):
+    p = row.progress or {}
+    return {"phase": p.get("phase") or "sending", "elapsed": _elapsed_since(p.get("started") or row.heartbeat_at),
+            "reasoning_chunks": p.get("reasoning_chunks") or 0, "tokens": p.get("tokens") or 0,
+            "first_token": p.get("phase") in ("writing", "validating"), "waiting": p.get("waiting") or 0,
+            "partial": p.get("partial") or {}, "eta": eta}
+
+
+def _follow_job(row_id, ctx_info):
+    """SSE for one job until it finishes: place in line, then live progress, then the result."""
+    t0 = time.monotonic()
+    eta = _eta_s()
+    while True:
+        db.session.expire_all()
+        row = db.session.get(ResearchRequest, row_id)
+        if row is None:
+            yield _sse("error", {"error": "This analysis is no longer available."})
+            return
+        if row.status == "queued":
+            yield _sse("stage", {"id": "queue", "job_id": row_id, "context": ctx_info, "question": row.question,
+                                 "position": _line_position(row), "cooldown": _cooldown_left(utcnow()),
+                                 "elapsed": _elapsed_since(row.created_at), "eta": eta})
+        elif row.status == "running":
+            yield _sse("stage", {"id": "analyze", "job_id": row_id, "context": ctx_info, **_live_fields(row, eta)})
+        elif row.status == "done" and row.result:
+            yield _sse("stage", {"id": "validate", "job_id": row_id})
+            yield _sse("stage", {"id": "prepare", "job_id": row_id, "context": row.result.get("context")})
+            yield _sse("result", row.result)
+            return
+        else:
+            err = row.error or "Research could not be completed."
+            yield _sse("error", {"error": err if err.startswith(("SubQ", "expired", "interrupted")) else
+                                 "Research could not be completed."})
+            return
+        if time.monotonic() - t0 > 3600:
+            yield _sse("error", {"error": "Still waiting after an hour — please check the public analysis panel."})
+            return
+        time.sleep(2)
+
+
+def _enqueue(ip, public_q, snap_id, selection, ctx):
+    """Returns (mode, row_id_or_cached_row): cached | shared | replaced | queued."""
+    key = _cache_key(public_q, snap_id, selection, [])
+    hit = _cached(key)
+    if hit:
+        return "cached", hit
+    db.session.execute(text("SELECT pg_advisory_xact_lock(724001)"))
+    now = utcnow()
+    leader = (ResearchRequest.query.filter(ResearchRequest.cache_key == key,
+                                           ResearchRequest.status.in_(["queued", "running"]))
+              .order_by(ResearchRequest.id).first())
+    if leader:
+        db.session.commit()
+        return "shared", leader.id
+    job = {"question": public_q, "ctx": {"selection": selection, "topic": ctx.get("topic"), "year": ctx.get("year")}}
+    mine = (ResearchRequest.query.filter_by(ip_hash=ip, status="queued").order_by(ResearchRequest.id).first())
+    if mine:  # refine while waiting: keep the place in line, swap the question
+        mine.question, mine.cache_key, mine.job, mine.heartbeat_at = public_q, key, job, now
+        db.session.commit()
+        return "replaced", mine.id
+    row = ResearchRequest(ip_hash=ip, question=public_q, cache_key=key, snapshot_id=snap_id, status="queued",
+                          heartbeat_at=now, job=job, attempts=0)
+    db.session.add(row)
+    db.session.commit()
+    return "queued", row.id
 
 
 CHAT_PER_IP_HOUR = int(os.environ.get("CHAT_PER_IP_HOUR", "60"))
@@ -257,21 +501,58 @@ the counties listed from the previous answer (their full rows are below). Reply 
 plain text (no markdown tables). Use only numbers present below; never invent figures.
 
 route = "analyze" when answering needs comparing, ranking, finding or aggregating across many places (national,
-state or regional), or data not shown below. Then leave reply empty and write question: a standalone, specific
-version of the user's request (resolve "there", "those counties", "that" from the conversation) for SubQ.
+state or regional), or data not shown below. Then write question: a standalone, specific version of the user's
+request (resolve "there", "those counties", "that" from the conversation) for SubQ. That question is shown PUBLICLY
+on the map for every visitor, so write it as one clear, natural question a person would ask (at most 30 words; no
+method instructions, rankings recipes or column lists — SubQ already knows the data), and never include names, contact
+details or anything personal about the user. For analyze,
+reply is a short note (1-2 sentences) to the user about what happens next, using the system status below: e.g. that
+SubQ is busy with another public analysis, roughly how long that has left and their place in line, and an invitation
+to sharpen the question while they wait. If the user already has a question waiting in line (see status) and is now
+refining it, route "analyze" with the improved full question: it replaces their waiting question and keeps their place.
+
+While SubQ is busy, be a helpful companion: you can explain what the current public analysis is evaluating and why,
+what the data package contains, how the Healthcare access gap index is built, and help the user build a better
+question. Use only the facts given below.
 
 Out-of-scope or harmful requests: route "chat" and politely steer back to communities and healthcare access.
 suggestions: up to 3 short follow-up questions the user might ask next (empty list is fine)."""
 
 
-def _router_messages(question, history, selection, pkg_fips, snap_id):
+def _status_block(ip):
+    """What the chat should know about the public analysis line right now."""
+    now = utcnow()
+    eta = _eta_s()
+    lines = ["## System status (public analysis line)"]
+    running = (ResearchRequest.query.filter(ResearchRequest.status == "running",
+                                            ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT).first())
+    if running:
+        lf = _live_fields(running, eta)
+        lines.append(f"SubQ is BUSY analysing: \"{running.question}\" — phase {lf['phase']}, running "
+                     f"{lf['elapsed'] // 60} min {lf['elapsed'] % 60} s; typical run about {eta // 60} min.")
+    else:
+        lines.append("SubQ is idle right now.")
+    waiting = ResearchRequest.query.filter_by(status="queued").order_by(ResearchRequest.id).all()
+    lines.append(f"Questions waiting in line: {len(waiting)}. Each new analysis starts "
+                 f"{int(SUBQ_COOLDOWN.total_seconds())} s after the previous one finishes.")
+    mine = next((w for w in waiting if w.ip_hash == ip), None)
+    if mine:
+        lines.append(f"THIS USER has a question waiting at position {_line_position(mine) + 1}: \"{mine.question}\".")
+    lines.append("Healthcare access gap (shortage) index: " + HEALTH_FORMULAS["shortage"])
+    lines.append("Each analysis sends SubQ Savant the WHOLE national package in one context (no retrieval): all 3,144 "
+                 "counties with 37 indicators, every CMS hospital, HRSA health-center site, nursing home and 84,120 census "
+                 "tracts — about 2.8 million tokens — so it can compare every place at once.")
+    return "\n".join(lines)
+
+
+def _router_messages(question, history, selection, pkg_fips, snap_id, ip=None):
     from research_context import LEGEND, county_rows_csv
     fips = []
     if selection and selection in pkg_fips:
         fips.append(selection)
     if history:
         fips += [f for f in history[-1]["flagged"][:40] if f not in fips]
-    parts = [LEGEND]
+    parts = [LEGEND, _status_block(ip)]
     if selection and selection in pkg_fips:
         parts.append(f"## Map selection\nThe user has {pkg_fips[selection]} (FIPS {selection}) selected.")
     if fips:
@@ -300,153 +581,6 @@ def _ctx_info(pkg):
     return {"est_tokens": pkg["est_tokens"], "chars": pkg["chars"], "window": SUBQ_WINDOW,
             "sections": [{k: s[k] for k in ("key", "label", "rows", "est_tokens")} for s in pkg["sections"]],
             "rows": sum(s["rows"] for s in pkg["sections"])}
-
-
-def _queue_state(row_id):
-    """Under a transaction lock: may row_id start now? Returns (start, position, ahead_running_s, cooldown_s).
-    FIFO: start only if a SubQ slot is free, no live queued row is older, and the previous analysis
-    finished at least SUBQ_COOLDOWN ago."""
-    db.session.execute(text("SELECT pg_advisory_xact_lock(724001)"))
-    now = utcnow()
-    running = ResearchRequest.query.filter(ResearchRequest.status == "running",
-                                           ResearchRequest.heartbeat_at >= now - STALE_AFTER).all()
-    ahead = ResearchRequest.query.filter(ResearchRequest.status == "queued", ResearchRequest.id < row_id,
-                                         ResearchRequest.heartbeat_at >= now - QUEUE_HEARTBEAT).count()
-    last_done = (db.session.query(db.func.max(ResearchRequest.finished_at))
-                 .filter(ResearchRequest.context_chars.isnot(None), ResearchRequest.status.in_(["done", "error"]))
-                 .scalar())
-    cooldown = max(0, round(((last_done + SUBQ_COOLDOWN) - now).total_seconds())) if last_done else 0
-    if len(running) < SUBQ_CONCURRENT and ahead == 0 and cooldown == 0:
-        db.session.execute(text("UPDATE research_requests SET status='running', heartbeat_at=now() WHERE id=:i"),
-                           {"i": row_id})
-        db.session.commit()
-        return True, 0, 0, 0
-    db.session.execute(text("UPDATE research_requests SET heartbeat_at=now() WHERE id=:i"), {"i": row_id})
-    db.session.commit()
-    oldest = min((r.heartbeat_at for r in running), default=None)
-    return False, ahead + len(running), round((now - oldest).total_seconds()) if oldest else 0, cooldown
-
-
-def _follow(app, leader_id, ctx_info):
-    """Another stream is already analysing this exact question: mirror it and replay its result."""
-    t0 = time.monotonic()
-    while True:
-        db.session.expire_all()
-        leader = db.session.get(ResearchRequest, leader_id)
-        if leader.status == "done" and leader.result:
-            yield from _replay(dict(leader.result, shared=True))
-            return
-        if leader.status not in ("queued", "running") or time.monotonic() - t0 > STALE_AFTER.total_seconds():
-            yield _sse("error", {"error": "The shared analysis for this question did not finish. Please ask again."})
-            return
-        stage = "queue" if leader.status == "queued" else "analyze"
-        yield _sse("stage", {"id": stage, "context": ctx_info, "elapsed": round(time.monotonic() - t0),
-                             "following": True, "position": None})
-        time.sleep(3)
-
-
-def _analysis_stream(app, ip, question, subq_question, key, snap_id, ctx, history):
-    """Queue (one SubQ analysis at a time), then run SubQ over the full package, yielding SSE."""
-    since = utcnow() - timedelta(hours=1)
-    used = ResearchRequest.query.filter(ResearchRequest.ip_hash == ip, ResearchRequest.created_at >= since,
-                                        ResearchRequest.status.in_(["running", "done", "error"])).count()
-    if PER_IP_HOUR and used >= PER_IP_HOUR:
-        yield _sse("reply", {"text": f"That one needs a full national analysis by SubQ, and you’ve used your "
-                                     f"{PER_IP_HOUR} analyses for this hour.", "route": "limited", "suggestions": []})
-        return
-    try:
-        snap_live = db.session.get(ContextSnapshot, snap_id)
-        pkg = get_package(snap_live)
-    except Exception:  # noqa: BLE001
-        app.logger.exception("Could not assemble the package for snapshot %s", snap_id)
-        db.session.rollback()
-        yield _sse("error", {"error": "Could not assemble the data package. Please try again."})
-        return
-    ctx_info = _ctx_info(pkg)
-
-    now = utcnow()
-    leader = (ResearchRequest.query.filter(
-        ResearchRequest.cache_key == key,
-        ((ResearchRequest.status == "running") & (ResearchRequest.heartbeat_at >= now - STALE_AFTER))
-        | ((ResearchRequest.status == "queued") & (ResearchRequest.heartbeat_at >= now - QUEUE_HEARTBEAT)))
-        .order_by(ResearchRequest.id).first())
-    if leader:
-        yield from _follow(app, leader.id, ctx_info)
-        return
-
-    row = ResearchRequest(ip_hash=ip, question=question, cache_key=key, snapshot_id=snap_id,
-                          status="queued", heartbeat_at=now)
-    db.session.add(row)
-    db.session.commit()
-    row_id = row.id
-    t_queue = time.monotonic()
-    started = False
-    try:
-        while True:
-            started, position, ahead_s, cooldown = _queue_state(row_id)
-            if started:
-                break
-            if time.monotonic() - t_queue > QUEUE_MAX_S:
-                db.session.execute(text("UPDATE research_requests SET status='error', error='queue timeout', "
-                                        "finished_at=now() WHERE id=:i"), {"i": row_id})
-                db.session.commit()
-                yield _sse("reply", {"text": "SubQ is still busy with other national analyses. Please ask again in "
-                                             "a few minutes — or ask me about earlier results meanwhile.",
-                                     "route": "limited", "suggestions": []})
-                return
-            yield _sse("stage", {"id": "queue", "context": ctx_info, "position": position, "cooldown": cooldown,
-                                 "ahead_elapsed": ahead_s, "elapsed": round(time.monotonic() - t_queue)})
-            time.sleep(3)
-    finally:
-        if not started:  # tab closed or timeout while waiting: free our place in line
-            db.session.rollback()
-            db.session.execute(text("UPDATE research_requests SET status='error', "
-                                    "error=COALESCE(error, 'left the queue'), finished_at=now() "
-                                    "WHERE id=:i AND status='queued'"), {"i": row_id})
-            db.session.commit()
-
-    yield _sse("stage", {"id": "gather", "detail": f"Snapshot {snap_id} · built {snap_live.built_at:%b %d, %Y}"})
-    yield _sse("stage", {"id": "organize"})
-    yield _sse("stage", {"id": "context", "context": ctx_info})
-    db.session.execute(text("UPDATE research_requests SET context_chars=:c WHERE id=:i"),
-                       {"c": pkg["chars"], "i": row_id})
-    db.session.commit()
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": pkg["text"] + "\n\n" + _user_tail(subq_question, ctx, history, pkg)}]
-    events = queue.Queue()
-    threading.Thread(target=_run_research, args=(app, row_id, messages, pkg, question, events),
-                     daemon=True).start()
-    t0 = time.monotonic()
-    yield _sse("stage", {"id": "analyze", "context": ctx_info, "elapsed": 0})
-    last = time.monotonic()
-    state = {"first_token": False, "tokens": 0, "reasoning_chunks": 0, "waiting": 0}
-    while True:
-        try:
-            kind, a, b = events.get(timeout=5)
-        except queue.Empty:
-            yield _sse("stage", {"id": "analyze", "context": ctx_info, "elapsed": round(time.monotonic() - t0), **state})
-            continue
-        if kind == "progress":
-            if a == "first_token":
-                state["first_token"] = True
-            elif a == "tokens":
-                state["tokens"] = b
-            elif a == "reasoning":
-                state["reasoning_chunks"] = b
-            elif a == "waiting":
-                state["waiting"] = b
-            if time.monotonic() - last > 1.5:
-                last = time.monotonic()
-                yield _sse("stage", {"id": "analyze", "context": ctx_info,
-                                     "elapsed": round(time.monotonic() - t0), **state})
-        elif kind == "result":
-            yield _sse("stage", {"id": "validate"})
-            yield _sse("stage", {"id": "prepare", "context": a["context"]})
-            yield _sse("result", a)
-            return
-        elif kind == "error":
-            yield _sse("error", {"error": a})
-            return
 
 
 def _replay(result):
@@ -510,7 +644,7 @@ def research():
             t0 = time.monotonic()
             try:
                 pkg_fips = get_package(db.session.get(ContextSnapshot, snap_id))["fips"]
-                out, usage, model = openai_chat_json(_router_messages(question, history, selection, pkg_fips, snap_id),
+                out, usage, model = openai_chat_json(_router_messages(question, history, selection, pkg_fips, snap_id, ip),
                                                      ROUTER_SCHEMA, name="verybiggis_router")
                 ms = int((time.monotonic() - t0) * 1000)
                 if out.get("route") == "chat" and out.get("reply", "").strip():
@@ -519,20 +653,114 @@ def research():
                                          "suggestions": [x for x in out.get("suggestions") or []][:3]})
                     return
                 subq_question = (out.get("question") or "").strip() or question
-                yield _sse("route", {"route": "analyze", "question": subq_question, "model": model})
-                # A rewritten question may already be cached
-                key2 = _cache_key(subq_question, snap_id, selection, history)
-                hit2 = _cached(key2) if key2 != key else None
-                if hit2:
-                    _log_cache_hit(ip, question, key2, snap_id, hit2)
-                    yield from _replay(dict(hit2.result, cached=True, question=question))
-                    return
+                note = (out.get("reply") or "").strip()
+                yield _sse("route", {"route": "analyze", "question": subq_question, "model": model, "note": note})
             except Exception as exc:  # noqa: BLE001 — router is best-effort; fall through to SubQ
                 app.logger.warning("Chat router failed, sending to SubQ: %s", exc)
                 db.session.rollback()
-        yield from _analysis_stream(app, ip, question, subq_question, key, snap_id, ctx, history)
+        subq_question = subq_question[:MAX_QUESTION]
+        mode, ref = _enqueue(ip, subq_question, snap_id, selection, ctx)
+        if mode == "cached":
+            _log_cache_hit(ip, question, ref.cache_key, snap_id, ref)
+            yield from _replay(dict(ref.result, cached=True))
+            return
+        try:
+            ctx_info = _ctx_info(get_package(db.session.get(ContextSnapshot, snap_id)))
+        except Exception:  # noqa: BLE001
+            ctx_info = None
+        yield _sse("queued", {"job_id": ref, "mode": mode, "question": subq_question})
+        yield from _follow_job(ref, ctx_info)
 
     return Response(stream_with_context(generate()), mimetype="text/event-stream", headers=headers)
+
+
+_facts_cache = {}
+
+
+def _facts(snap_id):
+    """A few real, plain-language facts from the snapshot for the public waiting screen."""
+    if snap_id in _facts_cache:
+        return _facts_cache[snap_id]
+    rows = CountyHealth.query.with_entities(CountyHealth.name, CountyHealth.st, CountyHealth.data) \
+        .filter_by(snapshot_id=snap_id).all()
+    d = [(n, st, r or {}) for n, st, r in rows]
+    pop = lambda r: r.get("population") or 0  # noqa: E731
+    far = [x for x in d if (x[2].get("drive") or 0) > 30]
+    no_pcp = [x for x in d if x[2].get("pcp_physicians_2023") == 0]
+    worst = max(d, key=lambda x: x[2].get("drive") or 0)
+    hpsa = [x for x in d if x[2].get("hpsa_primary_care_2025") == 1]
+    facts = [
+        f"{len(far):,} of {len(d):,} counties are more than 30 straight-line miles from the nearest hospital emergency "
+        f"department — home to {sum(pop(x[2]) for x in far):,.0f} people.",
+        f"{len(no_pcp):,} counties have no primary-care physician at all (AHRF 2023).",
+        f"The farthest county from an emergency department is {worst[0]}, {worst[1]}: about "
+        f"{worst[2].get('drive', 0):.0f} miles in a straight line.",
+        f"{len(hpsa):,} counties are designated whole-county primary-care shortage areas by HRSA.",
+    ]
+    _facts_cache.clear()
+    _facts_cache[snap_id] = facts
+    return facts
+
+
+@bp.get("/public/status")
+def public_status():
+    """Everything a visitor may see about the public analysis line. No private fields."""
+    now = utcnow()
+    eta = _eta_s()
+    running = (ResearchRequest.query.filter(ResearchRequest.status == "running",
+                                            ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT)
+               .order_by(ResearchRequest.id).all())
+    waiting = ResearchRequest.query.filter_by(status="queued").order_by(ResearchRequest.id).all()
+    latest = (ResearchRequest.query.filter(ResearchRequest.status == "done", ResearchRequest.result.isnot(None),
+                                           ResearchRequest.context_chars.isnot(None))
+              .order_by(ResearchRequest.finished_at.desc()).limit(8).all())
+    snap = latest_snapshot()
+    pkg = None
+    if snap:
+        try:
+            pkg = get_package(snap)
+        except Exception:  # noqa: BLE001
+            pkg = None
+    out = {
+        "now": [{"id": r.id, "question": r.question, **_live_fields(r, eta)} for r in running],
+        "line": [{"id": r.id, "position": i + 1, "question": r.question, "waiting": _elapsed_since(r.created_at)}
+                 for i, r in enumerate(waiting)],
+        "cooldown": _cooldown_left(now),
+        "eta": eta,
+        "latest": [{"id": r.id, "question": r.question, "title": (r.result or {}).get("title"),
+                    "finished": r.finished_at.isoformat(), "prompt_tokens": r.prompt_tokens,
+                    "latency_s": round((r.latency_ms or 0) / 1000), "flagged": len((r.result or {}).get("flagged") or [])}
+                   for r in latest],
+        "package": ({**_ctx_info(pkg), "samples": [{"key": s["key"], "label": s["label"], "rows": s["rows"],
+                                                     **s.get("sample", {})} for s in pkg["sections"]]} if pkg else None),
+        "facts": _facts(snap.id) if snap else [],
+        "server_time": now.isoformat(),
+    }
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp.get("/public/results/<int:rid>")
+def public_result(rid):
+    row = db.session.get(ResearchRequest, rid)
+    if not row or row.status != "done" or not row.result:
+        return jsonify(error="Not found"), 404
+    return jsonify(row.result)
+
+
+@bp.get("/research/job/<int:rid>")
+def research_job(rid):
+    """Re-attach to a job after a refresh (jobs are public, so no ownership check is needed)."""
+    row = db.session.get(ResearchRequest, rid)
+    if not row or row.context_chars is None and row.status not in ("queued", "running"):
+        return jsonify(error="Not found"), 404
+    try:
+        ctx_info = _ctx_info(get_package(db.session.get(ContextSnapshot, row.snapshot_id)))
+    except Exception:  # noqa: BLE001
+        ctx_info = None
+    return Response(stream_with_context(_follow_job(rid, ctx_info)), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 _layers_cache = {}
@@ -548,13 +776,19 @@ def health_layers():
         return Response(status=304, headers={"ETag": etag})
     if snap.id not in _layers_cache:
         ids = list(LAYER_METRICS)
-        rows = [[c.fips] + [c.data.get(m) for m in ids]
-                for c in CountyHealth.query.filter_by(snapshot_id=snap.id).order_by(CountyHealth.fips)]
+        counties = CountyHealth.query.filter_by(snapshot_id=snap.id).order_by(CountyHealth.fips).all()
+        rows = [[c.fips] + [c.data.get(m) for m in ids] for c in counties]
+        # Observed yearly population points for the timeline: {fips: [{year: pop}, {year: pop65}]}
+        series = {c.fips: [c.data["series"]["pop"], c.data["series"]["pop65"]] for c in counties
+                  if c.data.get("series")}
         _layers_cache.clear()
         _layers_cache[snap.id] = json.dumps({
             "snapshot": snap.id, "built_at": snap.built_at.strftime("%Y-%m-%d"),
             "metrics": {k: dict(v, source=(snap.sources.get("formulas") or {}).get(k, "")) for k, v in LAYER_METRICS.items()},
             "columns": ids, "rows": rows,
+            "series": series, "series_sources": (snap.sources or {}).get("series"),
+            "pcp_col": "pcp_physicians_2023",
+            "pcp": {c.fips: c.data.get("pcp_physicians_2023") for c in counties},
         }, separators=(",", ":"))
     return Response(_layers_cache[snap.id], mimetype="application/json",
                     headers={"ETag": etag, "Cache-Control": "public, max-age=300"})

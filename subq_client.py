@@ -18,8 +18,9 @@ class SubQError(RuntimeError):
 def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=1500):
     """Run one structured-output completion.
 
-    on_progress(kind, value) is called with ("first_token", None), ("reasoning", chunks)
-    and ("tokens", approx_answer_tokens) while streaming. Savant streams one
+    on_progress(kind, value) is called with ("waiting", seconds) while SubQ is at capacity,
+    ("connected", None) once the stream opens, ("reasoning", chunks), ("first_token", None),
+    ("tokens", approx_answer_tokens) and ("content", answer_so_far) while streaming. Savant streams one
     {"reasoning": null} chunk per reasoning step; the reasoning text itself arrives
     encrypted at the end, so chunk counts are the only live progress signal.
     Returns (parsed_json, usage_dict, model_id).
@@ -71,6 +72,7 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
             return _non_stream(body, headers, timeout)
         raise SubQError(f"SubQ HTTP {r.status_code}: {detail}")
 
+    on_progress and on_progress("connected", None)
     content, usage, model, seen, streamed, reasoning_chunks = [], {}, body["model"], False, 0, 0
     with r:
         for raw in r.iter_lines(decode_unicode=True):
@@ -104,6 +106,8 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
                     streamed += len(piece)
             if on_progress and piece:
                 on_progress("tokens", streamed // 4)
+                if len(content) % 15 == 0:
+                    on_progress("content", "".join(content))
     text = "".join(content).strip()
     if not text:
         raise SubQError("SubQ returned an empty answer (the output budget may have been used by reasoning).")

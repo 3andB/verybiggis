@@ -17,11 +17,11 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 
 // Server-sent events for streamed research progress (POST via fetch stream)
 export async function streamEvents(path, body, onEvent, signal) {
-  const res = await fetch(CONFIG.apiBase + path, {
-    method: 'POST', credentials: 'same-origin', signal,
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify(body),
-  });
+  // body null = GET (re-attach to an existing job)
+  const res = await fetch(CONFIG.apiBase + path, body == null
+    ? { method: 'GET', credentials: 'same-origin', signal, headers: { Accept: 'text/event-stream' } }
+    : { method: 'POST', credentials: 'same-origin', signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body) });
   if (!res.ok || !res.body) {
     let detail = '';
     try { detail = (await res.json()).error || ''; } catch { /* non-JSON error */ }

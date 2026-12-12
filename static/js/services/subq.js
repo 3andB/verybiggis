@@ -27,29 +27,43 @@ class DemoSubQ {
 }
 
 class LiveSubQ {
-  async ask(question, { onStage, signal } = {}) {
+  // Stream handler shared by a new question and a re-attached job.
+  _handler(onStage, onJob, out) {
+    let lastCtx = null;
+    return (ev, data) => {
+      if (ev === 'stage') {
+        const i = RESEARCH_STAGES.findIndex(x => x.id === data.id);
+        lastCtx = data.context || lastCtx; // keep the context meter visible through later stages
+        onStage?.(i < 0 ? 0 : i, RESEARCH_STAGES[i], out.result?.flagged || [], { ...data, context: lastCtx });
+      }
+      if (ev === 'route' && data.route === 'analyze') onStage?.(0, RESEARCH_STAGES[0], [], { routed: true, question: data.question, note: data.note });
+      if (ev === 'queued') { onJob?.(data); onStage?.(0, RESEARCH_STAGES[0], [], { id: 'queue', ...data, context: lastCtx }); }
+      if (ev === 'reply') out.result = { kind: 'chat', text: data.text, suggestions: data.suggestions || [], route: data.route, model: data.model, flagged: [] };
+      if (ev === 'result') out.result = data;
+      if (ev === 'error') throw new Error(data.error);
+    };
+  }
+
+  async ask(question, { onStage, onJob, signal } = {}) {
     const s = app.get();
-    // Earlier live answers in this conversation give Savant follow-up context.
+    // Earlier live answers in this conversation give the chat follow-up context.
     const history = s.conversation
       .filter(m => m.status === 'done' && m.response && !m.response.simulated)
       .slice(-4)
       .map(m => ({ question: m.question, summary: m.response.kind === 'chat' ? m.response.text : m.response.summary,
         flagged: (m.response.flagged || []).slice(0, 60) }));
     const context = { topic: s.topic, selection: s.selected || null, year: s.year, history };
-    let result = null, lastCtx = null;
-    await streamEvents('/research', { question, context }, (ev, data) => {
-      if (ev === 'stage') {
-        const i = RESEARCH_STAGES.findIndex(x => x.id === data.id);
-        lastCtx = data.context || lastCtx; // keep the context meter visible through later stages
-        onStage?.(i < 0 ? 0 : i, RESEARCH_STAGES[i], result?.flagged || [], { ...data, context: lastCtx });
-      }
-      if (ev === 'route' && data.route === 'analyze') onStage?.(0, RESEARCH_STAGES[0], [], { routed: true, question: data.question });
-      if (ev === 'reply') result = { kind: 'chat', text: data.text, suggestions: data.suggestions || [], route: data.route, model: data.model, flagged: [] };
-      if (ev === 'result') result = data;
-      if (ev === 'error') throw new Error(data.error);
-    }, signal);
-    if (!result) throw new Error('The research stream ended before an answer arrived. Please try again.');
-    return { ...result, simulated: false };
+    const out = { result: null };
+    await streamEvents('/research', { question, context }, this._handler(onStage, onJob, out), signal);
+    if (!out.result) throw new Error('The research stream ended before an answer arrived. Please try again.');
+    return { ...out.result, simulated: false };
+  }
+
+  async follow(jobId, { onStage, signal } = {}) {
+    const out = { result: null };
+    await streamEvents(`/research/job/${jobId}`, null, this._handler(onStage, null, out), signal);
+    if (!out.result) throw new Error('The analysis stream ended before an answer arrived.');
+    return { ...out.result, simulated: false };
   }
 }
 

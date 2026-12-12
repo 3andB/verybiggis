@@ -137,6 +137,7 @@ function quantiles(vals, log) {
 export function value(c, id, year = YEARS.now) {
   const base = c.m[id];
   if (base == null) return null; // real data can be missing for a county
+  if (c.real) return realValue(c, id, base, year);
   const dy = year - YEARS.now;
   if (!dy) return base;
   if (id === 'density') return base * (1 + c.s.pop) ** dy;
@@ -147,7 +148,66 @@ export function value(c, id, year = YEARS.now) {
   return Math.max(0, v);
 }
 
-export function population(c, year = YEARS.now) { return c.pop * (1 + c.s.pop) ** (year - YEARS.now); }
+export function population(c, year = YEARS.now) {
+  if (c.real) return popAt(c, year) ?? c.pop;
+  return c.pop * (1 + c.s.pop) ** (year - YEARS.now);
+}
+
+// ---- Real timeline: observed yearly points, linear in between, trend line after the last one.
+function interp(pts, year) {
+  if (!pts.length) return null;
+  if (year <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [y1, v1] = pts[i];
+    if (year <= y1) { const [y0, v0] = pts[i - 1]; return v0 + (v1 - v0) * (year - y0) / (y1 - y0); }
+  }
+  return null; // after the last observation
+}
+
+function popAt(c, year) {
+  const pts = c.series?.pop;
+  if (!pts?.length) return null;
+  const v = interp(pts, year);
+  if (v != null) return v;
+  const [ly, lv] = pts.at(-1);
+  const base = interp(pts, 2020);
+  const g = base && ly > 2020 ? (lv / base) ** (1 / (ly - 2020)) - 1 : 0; // 2020→latest average annual change
+  return lv * (1 + g) ** (year - ly);
+}
+
+function share65At(c, year) {
+  const first = c.series?.pop?.[0]?.[0] ?? Infinity; // no share before the first population total
+  const pts = (c.series?.pop65 || []).filter(([y]) => y >= first)
+    .map(([y, v]) => [y, v / (popAt(c, y) || NaN)]).filter(([, v]) => isFinite(v));
+  if (!pts.length) return null;
+  const v = interp(pts, year);
+  if (v != null) return v;
+  const [ly, lv] = pts.at(-1);
+  const p20 = interp(pts, 2020);
+  const slope = p20 != null && ly > 2020 ? (lv - p20) / (ly - 2020) : 0; // 2020→2023 trend
+  return lv + slope * (year - ly);
+}
+
+// The map's "now" values come from single-vintage sources; the series moves them through time.
+const ANCHOR = 2022; // SVI 2022 (ACS 2018-2022) anchors density and 65+ share
+function realValue(c, id, base, year) {
+  if (!c.series) return base;
+  if (id === 'density') { const a = popAt(c, ANCHOR), p = popAt(c, year); return a && p ? base * p / a : base; }
+  if (id === 'share65') {
+    const a = share65At(c, ANCHOR), s = share65At(c, year);
+    return a != null && s != null ? clamp(base + 100 * (s - a), 1, 75) : base;
+  }
+  if (id === 'providers' && year > 2024) { // supply held at its latest count, population projected
+    const a = popAt(c, 2024), p = popAt(c, year); return a && p ? base * a / p : base;
+  }
+  return base;
+}
+
+export const TIMELINE = {
+  density: { kind: 'series', note: 'Census 2010 & 2020, Census estimates 2020–2025; trend after 2025' },
+  share65: { kind: 'series', note: 'Census 2010 & 2020, Census 65+ estimates 2022–2023; trend after' },
+  providers: { kind: 'projection', note: 'After 2024: physicians held at their 2023 count while population follows its trend' },
+};
 
 export function normalized(model, c, id, year) {
   const d = model.domains[id];
@@ -217,15 +277,40 @@ export const seedRandom = hash01;
 
 // Overlay real GeoAmCan healthcare layers (from /api/geo/health-layers) onto the model.
 // Real metrics have no modeled trend, so the time slider holds them flat.
+// Plain-language definitions of the real layers (sources: snapshot FORMULAS in health_context.py).
+export const ABOUT_REAL = {
+  shortage: 'How hard it is to reach care, 0–100 (higher = harder). It ranks every U.S. county on five measures and blends them: ' +
+    'too few primary-care doctors (30%), distance to the nearest hospital emergency department (25%), share of people without ' +
+    'health insurance (15%), the CDC Social Vulnerability Index (15%), and a federal primary-care shortage-area designation (15%). ' +
+    'A score of 90 means the county has a bigger access gap than 90% of counties.',
+  providers: 'Primary-care physicians (family medicine, internal medicine, pediatrics, OB/GYN; patient care, excluding residents) ' +
+    'per 10,000 residents. HRSA Area Health Resources File, 2023 physician counts.',
+  drive: 'Straight-line miles from the county’s population center to the nearest hospital that reports emergency services (CMS). ' +
+    'Roads usually make the real trip longer.',
+  share65: 'Share of residents aged 65 and over (CDC Social Vulnerability Index 2022, from the American Community Survey 2018–2022). ' +
+    'The timeline moves it with Census counts and estimates.',
+  poverty: 'Share of residents living below 150% of the federal poverty line (CDC SVI 2022 / ACS 2018–2022).',
+  uninsured: 'Share of civilian, non-institutionalized residents without health insurance (CDC SVI 2022 / ACS 2018–2022).',
+  density: 'Residents per square mile (CDC SVI 2022 population and land area). The timeline follows Census counts and estimates.',
+};
+
 export function applyRealData(model, layers, facilities) {
   const rows = new Map(layers.rows.map(r => [r[0], r]));
   const col = Object.fromEntries(layers.columns.map((c, i) => [c, i + 1]));
+  const toPts = o => Object.entries(o || {}).map(([y, v]) => [+y, v]).filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]);
   for (const c of model.counties) {
     const r = rows.get(c.fips);
     for (const id of layers.columns) { c.m[id] = r && r[col[id]] != null ? r[col[id]] : null; c.s[id] = 0; }
+    c.real = true;
+    const ser = layers.series?.[c.fips];
+    c.series = ser ? { pop: toPts(ser[0]), pop65: toPts(ser[1]) } : null;
+    const p = popAt(c, 2024);
+    if (p) c.pop = p;
   }
+  if (layers.series && Object.keys(layers.series).length) { YEARS.start = 2010; YEARS.now = 2025; YEARS.end = 2030; }
   for (const [id, def] of Object.entries(layers.metrics)) {
-    METRICS[id] = { ...(METRICS[id] || {}), ...def, real: true, vintage: layers.built_at };
+    METRICS[id] = { ...(METRICS[id] || {}), ...def, real: true, vintage: layers.built_at,
+      about: ABOUT_REAL[id] || METRICS[id]?.about, timeline: TIMELINE[id] || { kind: 'single' } };
     model.domains[id] = quantiles(model.counties.map(c => c.m[id]), METRICS[id].log);
   }
   const hc = TOPICS.find(t => t.id === 'healthcare');

@@ -79,8 +79,7 @@ Error bodies are reduced to code/message/request_id; keys and download headers a
 Access check: `FLASK_APP=app venv/bin/flask geoamcan-export-check` (Bannock County 16005, `acs`, 10k tokens).
 
 **Status (2026-12-12):** entitlement granted. The Bannock check completes: 12 ACS records, release 2024,
-4,916 cl100k tokens, context.zip sha256 verified. Direct `GET /files/{id}` still returns 403 for our key, so
-downloads fall back to `POST /download-reference` and send its one-use header only to the returned GeoAmCan URL.
+4,916 cl100k tokens, context.zip sha256 verified; files download directly with our key.
 Layout: `context/<dataset>.tsv` (evidence_id is a JSON array `[dataset, release_id, resolution, geoid, period,
 naics, component]`; metrics and margins_of_error are JSON objects), `<dataset>.meta.json`, `<dataset>.dictionary.json`.
 `purge_expired()` deletes local copies of expired jobs.
@@ -95,14 +94,32 @@ Savant streams one empty `{"reasoning": null}` chunk per reasoning step; the met
 ## Public analysis line (SubQ concurrency)
 
 SubQ caps *concurrent input tokens* per account, and one ~2.8M-token national package fills it (a second
-request gets HTTP 429 "Concurrent input tokens limit exceeded"). So:
+request gets HTTP 429 "Concurrent input tokens limit exceeded"). So analyses are **public server-side jobs**:
 
-- **Chat is per visitor and instant** (OpenAI router; each browser keeps its own history).
-- **Map analyses share one public, Postgres-backed FIFO line** (`research_requests.status = 'queued'`).
-  One runs at a time (`SUBQ_CONCURRENT`, default 1); the next starts `SUBQ_COOLDOWN_S` (default 120) seconds
-  after the previous one finished. Waiting streams refresh `heartbeat_at` every 3s and get `stage {id:"queue",
-  position, cooldown}` events; a closed tab drops out of line after 60s. Max wait `SUBQ_QUEUE_MAX` (1500s).
-- **Identical questions share one run**: a request with the same cache key as a queued or running one follows it
-  and replays its result.
-- `subq_client` also retries 429/503 with backoff (`SUBQ_RETRY_MAX`, 600s) for capacity used elsewhere.
-- The map banner shows the question whose answer is on the map.
+- **Chat is private and instant** (OpenAI router; each browser keeps its own history). The router gets a live
+  "System status" block (current public question, phase, elapsed/ETA, the visitor's own place in line, the access-gap
+  formula, what the package holds) so it can explain what is being evaluated and help shape a question while waiting.
+- **Analyses are jobs** in `research_requests` (`queued → running → done|error`). `POST /api/research` enqueues the
+  router's standalone (public) question and streams the job's progress; the job runs even if the asker leaves.
+  A dispatcher thread in every gunicorn worker claims the next job under an advisory lock: FIFO, `SUBQ_CONCURRENT`
+  (default 1) at a time, `SUBQ_COOLDOWN_S` (default 120) after the previous one. A running job's heartbeat is refreshed
+  every 15s; a dead worker's job is re-queued once (`attempts`), then fails. Queued jobs expire after
+  `SUBQ_QUEUE_EXPIRE_H` (2) hours.
+- **One waiting job per visitor**: asking again while waiting *replaces* the question and keeps the place in line.
+  Identical questions share one job. Finished results are cached per (question, snapshot, selection).
+- **Live progress** (`research_requests.progress`): phase sending → reading → reasoning → writing → validating,
+  reasoning steps (Savant streams one empty reasoning chunk per step; ≈4.8 tokens each), answer tokens, and the title
+  and regions parsed from the answer as it streams.
+- **Public endpoints**: `GET /api/public/status` (now / line / latest / package samples / facts; no private fields),
+  `GET /api/public/results/<id>`, `GET /api/research/job/<id>` (SSE re-attach after a refresh).
+- `subq_client` retries 429/503 with backoff (`SUBQ_RETRY_MAX`, 600s) for capacity used elsewhere.
+
+## Timeline (year slider)
+
+`flask build-health-series` attaches observed yearly population points to the latest snapshot: Census 2010/2020
+counts and 65+ counts (AHRF), Census Population Estimates Vintage 2025 for 2020–2025 (GeoAmCan context export,
+one export per state because a national export is budget-limited), and Census 65+ estimates 2022–2023 (AHRF).
+The browser interpolates between observations; after the last one it continues the 2020→latest trend, labelled
+"Projection". Density and 65+ share move along the series (anchored to their SVI 2022 values); clinicians per 10k
+change only in projection years (physicians held at their 2023 count). Single-year layers (access gap, distance,
+poverty, uninsured) are labelled as such and do not change.
