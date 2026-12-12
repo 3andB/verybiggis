@@ -1,0 +1,50 @@
+{% extends "admin/base.html" %}
+{% block title %}Uploads{% endblock %}
+{% block content %}
+<h1>Uploads</h1>
+<section class="card">
+  <form method="post" enctype="multipart/form-data" class="upload-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="drop">
+      <input type="file" name="files" multiple required>
+      <span>Choose files (up to 50 MB per upload)</span>
+    </label>
+    <label>Note for Claude <small class="muted">(optional: what it is or what to do with it)</small>
+      <textarea name="note" rows="2" placeholder="e.g. homepage CSS, install into static/css"></textarea></label>
+    <label class="check"><input type="checkbox" name="extract_zip" checked> Unzip .zip files into a folder</label>
+    <button class="btn">Upload</button>
+  </form>
+  <p class="muted small">Files are stored privately at <code>{{ upload_dir }}</code> (not publicly accessible).</p>
+</section>
+
+<section class="card">
+  {% if items %}
+  <table>
+    <thead><tr><th>ID</th><th>Name</th><th>Size</th><th>Uploaded</th><th>Server path</th><th></th></tr></thead>
+    <tbody>
+    {% for u in items %}
+      <tr>
+        <td>#{{ u.id }}</td>
+        <td><a href="{{ url_for('admin.upload_detail', upload_id=u.id) }}">{{ u.original_name }}</a>
+          {% if u.is_extracted_zip %}<span class="tag">{{ u.file_count }} files</span>{% endif %}
+          {% if u.note %}<div class="muted small">{{ u.note }}</div>{% endif %}</td>
+        <td>{{ u.size|filesize }}</td>
+        <td>{{ u.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td><code>{{ u.stored_path }}{% if u.is_extracted_zip %}/{% endif %}</code></td>
+        <td class="actions">
+          {% if not u.is_extracted_zip %}<a href="{{ url_for('admin.upload_download', upload_id=u.id) }}">Download</a>{% endif %}
+          <form method="post" action="{{ url_for('admin.upload_delete', upload_id=u.id) }}" class="inline"
+                onsubmit="return confirm('Delete this upload? This removes it from the server.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="link danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No uploads yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

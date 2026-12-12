@@ -1,0 +1,32 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ item.original_name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.uploads') }}">&larr; Uploads</a></p>
+<h1>#{{ item.id }} {{ item.original_name }}</h1>
+<section class="card">
+  <dl class="meta">
+    <dt>Server path</dt><dd><code>{{ full_path }}</code>{% if not exists %} <span class="tag danger">missing</span>{% endif %}</dd>
+    <dt>Size</dt><dd>{{ item.size|filesize }}{% if item.is_extracted_zip %} ({{ item.file_count }} files, unzipped){% endif %}</dd>
+    <dt>Type</dt><dd>{{ item.content_type or '—' }}</dd>
+    <dt>SHA-256</dt><dd><code class="small">{{ item.sha256 or '—' }}</code></dd>
+    <dt>Uploaded</dt><dd>{{ item.created_at.strftime('%Y-%m-%d %H:%M') }} UTC{% if item.uploader %} by {{ item.uploader.email }}{% endif %}</dd>
+    {% if item.note %}<dt>Note</dt><dd>{{ item.note }}</dd>{% endif %}
+  </dl>
+  {% if not item.is_extracted_zip and exists %}
+  <a class="btn" href="{{ url_for('admin.upload_download', upload_id=item.id) }}">Download</a>
+  {% endif %}
+</section>
+{% if files %}
+<section class="card">
+  <h2>Contents</h2>
+  <table>
+    <thead><tr><th>File</th><th>Size</th></tr></thead>
+    <tbody>
+    {% for name, size in files %}
+      <tr><td><a href="{{ url_for('admin.upload_download', upload_id=item.id, subpath=name) }}"><code>{{ name }}</code></a></td><td>{{ size|filesize }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

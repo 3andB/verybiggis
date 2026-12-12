@@ -1,0 +1,26 @@
+{% extends "admin/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="stats">
+  <div class="stat"><span class="num">{{ count }}</span><span class="lbl">uploads</span></div>
+  <div class="stat"><span class="num">{{ total|filesize }}</span><span class="lbl">stored</span></div>
+</div>
+<section class="card">
+  <h2>Hand files to Claude</h2>
+  <p>Upload files on the <a href="{{ url_for('admin.uploads') }}">Uploads</a> page. They are saved on the server at
+     <code>{{ upload_dir }}</code>. To have Claude use one, give it the file name (or the upload's ID).</p>
+  <a class="btn" href="{{ url_for('admin.uploads') }}">Upload files</a>
+</section>
+{% if recent %}
+<section class="card">
+  <h2>Recent</h2>
+  <ul class="plain">
+    {% for u in recent %}
+    <li><a href="{{ url_for('admin.upload_detail', upload_id=u.id) }}">#{{ u.id }} {{ u.original_name }}</a>
+        <span class="muted">· {{ u.size|filesize }} · {{ u.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
