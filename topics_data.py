@@ -356,6 +356,124 @@ def build_energy(counties, echo):
     echo(f"  plants >=1 MW saved: {len(out):,}")
 
 
+# ----------------------------------------------------------------------------- topic: environment
+ENV_SITES_FILE = Path(__file__).resolve().parent / "data" / "env_sites.json"
+UNHEALTHY = ("Unhealthy for Sensitive Groups Days", "Unhealthy Days", "Very Unhealthy Days", "Hazardous Days")
+
+
+def _state_rows(path, params, echo, label):
+    """All rows of a per-state REST route, states in parallel -> [row]."""
+    api = GeoAmCan()
+
+    def one(st):
+        return [r for r, _ in api.paginate(path, {**params, "state": st})]
+    out = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(one, st): st for st in STATES.values()}
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except GeoAmCanError as exc:
+                log.warning("%s %s: %s", label, futs[fut], exc)
+    echo(f"  {label}: {len(out):,} rows")
+    return out
+
+
+def _county_locator(counties):
+    import math
+    by_name = {(c.fips[:2], _norm_county(c.name)): c.fips for c in counties}
+    st_fips = {v: k for k, v in STATES.items()}
+    cents = [(c.fips, c.lat, c.lon) for c in counties if c.lat is not None]
+
+    def locate(st, county, lon=None, lat=None):
+        sf = st_fips.get(st)
+        f = by_name.get((sf, _norm_county(county))) if sf and county else None
+        if f or lon is None or lat is None:
+            return f
+        cand = [x for x in cents if not sf or x[0].startswith(sf)] or cents
+        return min(cand, key=lambda x: (lat - x[1]) ** 2 + ((lon - x[2]) * math.cos(math.radians(lat))) ** 2)[0]
+    return locate
+
+
+def build_environment(counties, echo):
+    locate = _county_locator(counties)
+    agg = {c.fips: {"aqi": None, "unh": None, "pm": None, "oz": None, "lbs": 0.0, "tri": set(), "pfas": set(),
+                    "npl": 0, "sf": 0, "bf": 0, "bfr": 0} for c in counties}
+    sites, tri = [], {}
+    epa = read_county_rest([c.fips for c in counties], "/v1/environment", {"dataset": "epa"}, echo, "epa")
+    for f, rows in epa.items():
+        a = agg.get(f)
+        if a is None:
+            continue
+        aqi_years = sorted((r for r in rows if r.get("component") == "aqi"), key=lambda r: str(r.get("period")))
+        if aqi_years:
+            m = aqi_years[-1]["metrics"]
+            a["aqi"] = m.get("Median AQI")
+            a["unh"] = sum(m.get(k) or 0 for k in UNHEALTHY)
+            a["pm"], a["oz"] = m.get("Days PM2.5"), m.get("Days Ozone")
+        for r in rows:
+            if r.get("component") == "aqi":
+                continue
+            m, fl = r.get("metrics") or {}, r.get("flags") or {}
+            fac = fl.get("facility")
+            if not fac:
+                continue
+            lbs = m.get("TOTAL RELEASES") or 0
+            a["lbs"] += lbs
+            a["tri"].add(fac)
+            if str(fl.get("PFAS", "")).upper() == "YES":
+                a["pfas"].add(fac)
+            t = tri.setdefault(fac, {"k": "tri", "n": fl.get("facility_name"), "f": f, "v": 0.0,
+                                     "p": [m.get("LONGITUDE"), m.get("LATITUDE")], "ev": ["epa", r.get("period"), "tri", fac]})
+            t["v"] += lbs
+    for r in _state_rows("/v1/environment/superfund", {"include_geometry": "true"}, echo, "epa-superfund"):
+        geo = (r.get("published_geometries") or [{}])[0].get("geometry")
+        pt = _point({"geometry": geo}) if geo else None
+        sr = r.get("source_record") or {}
+        f = locate(r.get("state"), sr.get("county"), *(pt or (None, None)))
+        if f not in agg:
+            continue
+        npl = r.get("npl_status") in ("F", "P")
+        agg[f]["sf"] += 1
+        agg[f]["npl"] += npl
+        if pt:
+            sites.append({"k": "npl" if npl else "sf", "n": r.get("name"), "f": f, "v": r.get("npl_status_label"),
+                          "p": [round(pt[0], 4), round(pt[1], 4)], "ev": ["epa-superfund", r.get("source_file_id"), "site", r.get("epa_id")]})
+    for r in _state_rows("/v1/environment/brownfields", {}, echo, "epa-brownfields"):
+        if r.get("component") != "properties":
+            continue
+        sr = r.get("source_record") or {}
+        lon, lat = sr.get("LONGITUDE"), sr.get("LATITUDE")
+        f = locate(r.get("state"), sr.get("COUNTY_NAME"), lon, lat)
+        if f not in agg:
+            continue
+        ready = r.get("ready_for_reuse") == "Y"
+        agg[f]["bf"] += 1
+        agg[f]["bfr"] += ready
+        if lon is not None and lat is not None:
+            sites.append({"k": "bf", "n": r.get("name"), "f": f, "v": "ready for reuse" if ready else "",
+                          "p": [round(lon, 4), round(lat, 4)], "ev": ["epa-brownfields", r.get("source_file_id"), "property", r.get("property_id")]})
+
+    for c in counties:
+        a, pop = agg[c.fips], c.data.get("population") or 0
+        c.data = {**c.data, "medianAQI": a["aqi"], "unhealthyDays": a["unh"], "pm25Days": a["pm"], "ozoneDays": a["oz"],
+                  "toxicLbs": round(a["lbs"]), "toxicLbsPer1k": round(a["lbs"] / pop * 1000, 1) if pop else None,
+                  "triFacilities": len(a["tri"]), "pfasFacilities": len(a["pfas"]),
+                  "superfundNPL": a["npl"], "superfundAll": a["sf"], "brownfields": a["bf"], "brownfieldsReady": a["bfr"],
+                  "brownfieldsPer10k": round(a["bf"] / pop * 10000, 2) if pop else None}
+    comp = composite(counties, [("toxicLbsPer1k", .30, True), ("unhealthyDays", .25, True),
+                                ("superfundNPL", .25, True), ("brownfieldsPer10k", .20, True)])
+    for c in counties:
+        c.data = {**c.data, "envBurden": comp.get(c.fips)}
+    top_tri = sorted((t for t in tri.values() if t["p"][0] is not None and t["v"] > 0), key=lambda t: -t["v"])[:5000]
+    for t in top_tri:
+        t["p"] = [round(t["p"][0], 4), round(t["p"][1], 4)]
+        t["v"] = round(t["v"])
+    ENV_SITES_FILE.write_text(json.dumps({"built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                          "sites": sites + top_tri}, separators=(",", ":")))
+    echo(f"  sites saved: {len(sites):,} superfund/brownfield + {len(top_tri):,} TRI facilities")
+
+
 TOPICS = {
     "economy": {"build": build_economy, "requires": [],
                 "columns": ["econDistress", "unemployment", "jobGrowth", "income", "pc_income", "poverty_acs",
@@ -378,6 +496,13 @@ TOPICS = {
                            "lbnl-interconnection-queues": "LBNL interconnection queue requests through 2025-12-31 (release 453)",
                            "usgs-wind-turbines": "USGS U.S. Wind Turbine Database, 2026-09-28 (release 452)",
                            "usgs-solar-arrays": "USGS large-scale solar array footprints, 2026-04-14 (release 456)"}},
+    "environment": {"build": build_environment, "requires": [],
+                    "columns": ["envBurden", "medianAQI", "unhealthyDays", "pm25Days", "ozoneDays", "toxicLbs",
+                                "toxicLbsPer1k", "triFacilities", "pfasFacilities", "superfundNPL", "superfundAll",
+                                "brownfields", "brownfieldsReady"],
+                    "sources": {"epa": "EPA AirData 2025 county AQI and Toxics Release Inventory 2024",
+                                "epa-superfund": "EPA Superfund NPL/SAA inventory, 2026-11-21",
+                                "epa-brownfields": "EPA Brownfields ACRES properties, 2026-11-19"}},
 }
 
 FORMULAS = {
@@ -404,6 +529,14 @@ FORMULAS = {
     "cleanShare": "Share of operating generating capacity (MW) from solar, wind, hydro, geothermal, nuclear and storage (EIA-860M).",
     "energyPer1k": "Operating generating capacity (MW) per 1,000 residents (EIA-860M, ACS population).",
     "queueMW": "MW requested by active interconnection-queue projects in the county (LBNL, through 2025).",
+    "envBurden": "Environmental burden index 0-100 (verybiggis composite): national percentile ranks, weighted 30% "
+                 "TRI 2024 toxic releases (pounds) per 1,000 residents, 25% unhealthy air-quality days (EPA AirData 2025, "
+                 "monitored counties only), 25% Superfund NPL sites (final or proposed), 20% EPA brownfield properties per "
+                 "10,000 residents. Higher = heavier burden.",
+    "unhealthyDays": "Days in 2025 with AQI unhealthy for sensitive groups or worse (EPA AirData; monitored counties).",
+    "toxicLbsPer1k": "Pounds of toxic chemicals released in 2024 by TRI-reporting facilities, per 1,000 residents.",
+    "superfundNPL": "EPA Superfund sites on (or proposed for) the National Priorities List in the county.",
+    "brownfields": "EPA ACRES brownfield properties in the county (assessed or cleaned up with EPA grants).",
 }
 
 

@@ -7,12 +7,12 @@ import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
 import { initials } from '../components/ui/chrome.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
-import { countyLayer, outlineLayer, terrainLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer, placeLabels, energyLayer } from '../components/map/layers.js';
+import { countyLayer, outlineLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer, placeLabels, energyLayer, envLayer } from '../components/map/layers.js';
 import { NavControls, LayerPanel, TimeSlider, Legend, CompassRose, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
 import { PublicStage, TitleBar, SubQMini } from '../components/research/PublicStage.js';
-import { SubQWindow, QueuePanel, PackageNumbers } from '../components/research/SubQWindow.js';
+import { SubQWindow, QueuePanel, PackageNumbers, FactsCard } from '../components/research/SubQWindow.js';
 import { CountyCard } from '../components/map/CountyCard.js';
 import { RAMPS } from '../data/topics.js';
 import { ramp } from '../lib/util.js';
@@ -34,7 +34,8 @@ export function Workspace() {
   const [layerOpen, setLayerOpen] = useState(false);
   const [panelW, setPanelW] = useState(() => Math.round(Math.min(560, Math.max(380, window.innerWidth * 0.3))));
   const phone = useMedia('(max-width: 900px)');
-  const plants = useEnergyPlants(s.topic === 'energy' && s.layers.plants);
+  const plants = useSites('/api/geo/energy-plants', 'plants', s.topic === 'energy' && s.layers.plants);
+  const envSites = useSites('/api/geo/env-sites', 'sites', s.topic === 'environment' && s.layers.envsites);
   const mobileSheet = s.mobileSheet;
   const setSheet = v => app.set({ mobileSheet: v });
   const topic = topicById(s.topic);
@@ -53,13 +54,14 @@ export function Workspace() {
   const selectedC = s.selected ? model.byFips.get(s.selected) : null;
   const layers = useMemo(() => {
     const out = [];
-    if (s.layers.terrain) out.push(terrainLayer({ geo: geo.geo, model }));
+    const fade = s.layers.terrain ? 0.45 : s.layers.heatmap ? 0.45 : 1;
+    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && !s.layers.terrain && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
-    if (s.layers.choropleth && !s.layers.terrain) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, elevationScale: (s.layers.heatmap ? 0.5 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
     if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
     if (s.layers.drivetime && selectedC && s.topic === 'healthcare') out.push(drivetimeLayer({ county: selectedC }));
     if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
+    if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));
     if (s.highlights.length) out.push(outlineLayer({ geo: geo.geo, fips: s.highlights, color: [242, 176, 69], width: 1, id: 'hl-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
@@ -70,7 +72,7 @@ export function Workspace() {
     if (cc) labels.push({ position: [cc.lon, cc.lat, 4000], text: `${cc.name}, ${cc.st}`, offset: [0, -26] });
     if (labels.length) out.push(labelLayer({ items: labels, size: 14 }));
     return out;
-  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, s.topic, cam.zoom, plants]);
+  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
 
   const onClick = info => {
     if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
@@ -85,6 +87,7 @@ export function Workspace() {
       ? tooltipHTML(object.name, [['Type', FACILITY_TYPES[object.type].label], ['County', model.byFips.get(object.fips)?.name || '—']], object.type === 'clinic' ? 'HRSA health center site' : 'CMS-listed location')
       : tooltipHTML(FACILITY_TYPES[object.type].label, [['County', model.byFips.get(object.fips)?.name || '']], 'Illustrative location');
     if (layer.id === 'energy-plants') { const c = model.byFips.get(object.f); return tooltipHTML(object.n || 'Power plant', [['Technology', object.t.replace(/_/g, ' ')], ['Capacity', `${fmt.int(object.mw)} MW`], ['Status', object.s], ['County', c ? `${c.name}, ${c.st}` : '—']], 'EIA-860M, October 2026'); }
+    if (layer.id === 'env-sites') { const c = model.byFips.get(object.f); const kind = { npl: 'Superfund priority site (NPL)', sf: 'Superfund site', bf: 'Brownfield property', tri: 'Toxic release facility (TRI 2024)' }[object.k]; return tooltipHTML(object.n || kind, [['Type', kind], [object.k === 'tri' ? 'Released' : 'Status', object.k === 'tri' ? `${fmt.int(object.v)} lb` : (object.v || '—')], ['County', c ? `${c.name}, ${c.st}` : '—']], 'U.S. EPA via GeoAmCan'); }
     if (layer.id === 'drivetime') return tooltipHTML(`${object.minutes}-minute drive`, [], 'Illustrative drive-time area');
     return null;
   };
@@ -128,9 +131,9 @@ export function Workspace() {
 
   const panelOpen = s.panelOpen && !s.mapFull;
   const openSheet = tab => { if (!tab) return setSheet(false); app.set({ sheetTab: tab, mobileSheet: true }); };
-  const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain' && v) api?.setPitch(60); };
+  const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain') api?.setPitch(v ? 60 : VIEWS.national.pitch); };
   const legend = s.bivar ? html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`
-    : html`<${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Terrain relief shown · illustrative' : undefined} />`;
+    : html`<${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Shaded relief: real elevation (AWS Terrain Tiles, USGS/SRTM)' : undefined} />`;
 
   return html`<div class=${`ws ${s.sidebarCollapsed ? 'side-collapsed' : ''} ${s.mapFull ? 'is-full' : ''} ${panelOpen ? 'panel-open' : ''} ${mobileSheet ? 'sheet-open' : ''}`} style=${`--panel-w:${panelW}px`}>
     <aside class="ws-side" aria-label="Workspace navigation">
@@ -151,7 +154,7 @@ export function Workspace() {
     </aside>
 
     <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }} onWheel=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }}>
-      <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} onClick=${onClick} getTooltip=${getTooltip}
+      <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} terrain=${s.layers.terrain ? (s.layers.choropleth ? 'shade' : '3d') : false} onClick=${onClick} getTooltip=${getTooltip}
         onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else { a.map.jumpTo({ pitch: 0, bearing: 0 }); setTimeout(() => a.map.easeTo({ pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration: 2600, essential: true }), 400); } }}
         onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4; setCam(c => (c.bearing === m.getBearing() && c.pitch === m.getPitch() && c.zoom === z ? c : { bearing: m.getBearing(), pitch: m.getPitch(), zoom: z })); }} />
 
@@ -165,6 +168,7 @@ export function Workspace() {
       ${CONFIG.research === 'live' && html`<div class="ws-right-stack">
         <${PackageNumbers} />
         <${QueuePanel} />
+        <${FactsCard} />
         <div class="rs-spacer"></div>
         <${SubQWindow} />
       </div>`}
@@ -221,7 +225,7 @@ export function Workspace() {
           </div>` : html`<div class="sheet-scroll thin-scroll">
             ${CONFIG.research === 'live' && html`<${PublicStage} />`}
             ${!s.story && html`<${MapNote} s=${s} />`}
-            <button class="btn btn-warm sheet-facts" onClick=${() => openModal('facts')}><${Icon} name="spark" size=${16} />Stand-out facts</button>
+            <${FactsCard} />
             ${CONFIG.research === 'live' && html`<${SubQWindow} /><${QueuePanel} /><${PackageNumbers} />`}
           </div>`}
       </div>
@@ -240,12 +244,12 @@ function MapNote({ s }) {
 }
 
 // Power-plant points for the Energy overlay, fetched once on first use.
-let plantsCache = null;
-function useEnergyPlants(on) {
-  const [p, setP] = useState(plantsCache);
+const siteCache = {};
+function useSites(url, key, on) {
+  const [p, setP] = useState(siteCache[url] || null);
   useEffect(() => {
-    if (!on || plantsCache) return;
-    fetch('/api/geo/energy-plants').then(r => (r.ok ? r.json() : null)).then(d => { if (d?.plants) { plantsCache = d.plants; setP(d.plants); } }).catch(() => {});
+    if (!on || siteCache[url]) return;
+    fetch(url).then(r => (r.ok ? r.json() : null)).then(d => { if (d?.[key]) { siteCache[url] = d[key]; setP(d[key]); } }).catch(() => {});
   }, [on]);
   return p;
 }

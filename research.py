@@ -81,6 +81,17 @@ LAYER_METRICS = {
                 "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
     "fossilMW": {"label": "Fossil power capacity", "short": "Fossil MW", "unit": "MW of coal, gas and oil",
                  "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "energy"},
+    # Environment
+    "envBurden": {"label": "Environmental burden", "short": "Burden", "unit": "index, 0–100 (higher = heavier burden)",
+                  "fmt": "int", "sense": "need", "ramp": "ember", "topic": "environment"},
+    "toxicLbsPer1k": {"label": "Toxic releases per resident", "short": "Toxic releases", "unit": "pounds per 1,000 residents (TRI 2024)",
+                      "fmt": "int", "sense": "need", "ramp": "ember", "log": True, "topic": "environment"},
+    "unhealthyDays": {"label": "Unhealthy air days", "short": "Bad-air days", "unit": "days in 2025 (monitored counties)",
+                      "fmt": "int", "sense": "need", "ramp": "ember", "topic": "environment"},
+    "superfundNPL": {"label": "Superfund priority sites", "short": "Superfund", "unit": "NPL sites (final or proposed)",
+                     "fmt": "int", "sense": "need", "ramp": "ember", "topic": "environment"},
+    "brownfields": {"label": "Brownfield properties", "short": "Brownfields", "unit": "EPA ACRES properties",
+                    "fmt": "int", "sense": "neutral", "ramp": "ember", "log": True, "topic": "environment"},
 }
 
 SCHEMA = {
@@ -132,9 +143,9 @@ SCHEMA = {
 }
 
 SYSTEM_PROMPT = """You are verybiggis, a geographic intelligence analyst for U.S. communities: healthcare access,
-economy, housing and energy. You are given ONE complete national context package: every U.S. county with health-workforce,
-vulnerability, facility, economic, housing and energy indicators, every CMS hospital, every HRSA health-center site, every CMS nursing home,
-every EIA power plant of 1 MW or more and every census
+economy, housing, energy and environment. You are given ONE complete national context package: every U.S. county with
+health-workforce, vulnerability, facility, economic, housing, energy and EPA environmental indicators, every CMS hospital, every HRSA
+health-center site, every CMS nursing home, every EIA power plant of 1 MW or more, every EPA Superfund site and every census
 tract's social-vulnerability profile, all sourced through GeoAmCan. Analyse across the whole package at once:
 compare places nationally, find regional patterns, and use tracts or facility rows when they sharpen a finding.
 
@@ -149,7 +160,8 @@ Rules:
   insurance -> uninsured; jobs, unemployment or economic hardship -> econDistress, unemployment or jobGrowth;
   income -> income; housing costs or affordability -> housingPressure or housingBurden; home prices -> homeValue or
   hpiGrowth5; new construction -> permitsPer1k; energy transition, renewables or the grid -> energyTransition, cleanShare,
-  queueMW, energyPer1k or fossilMW. Use density ONLY when the question is about where people live.
+  queueMW, energyPer1k or fossilMW; pollution, toxic releases, Superfund, brownfields or air quality -> envBurden,
+  toxicLbsPer1k, superfundNPL, brownfields or unhealthyDays. Use density ONLY when the question is about where people live.
 - When a question connects topics (e.g. health and the economy), compare the indicators county by county and describe
   how they move together, using exact counts of counties in each combination. Describe associations, not causes:
   "counties with X also tend to have Y", never "X causes Y" or "improving X will raise Y".
@@ -211,6 +223,7 @@ _METRIC_WORDS = [("drive", r"\b(distance|far|miles|drive|travel|emergency|\ber\b
                  ("providers", r"\b(doctor|physician|clinician|provider|primary.care|pcp)"),
                  ("uninsured", r"\b(insur|uninsur|coverage)"), ("share65", r"\b(older|elder|senior|65|aging|ageing)"),
                  ("housingPressure", r"\b(housing|rent|afford|home price|homeless)"),
+                 ("envBurden", r"\b(pollut|epa|toxic|superfund|brownfield|contamina|air quality|smog|environment)"),
                  ("energyTransition", r"\b(energy|power|solar|wind|grid|renewable|electric|coal|clean)"),
                  ("econDistress", r"\b(job|unemploy|econom|wage|left behind)"),
                  ("poverty", r"\b(poverty|poor|income)")]
@@ -590,10 +603,10 @@ ROUTER_SCHEMA = {
 }
 
 ROUTER_PROMPT = """You are the conversational front desk of verybiggis, a geographic intelligence app about U.S.
-communities: healthcare access, the economy, housing and energy (education, community resilience and public investment
+communities: healthcare access, the economy, housing, energy and environment (EPA pollution, Superfund, brownfields) (education, community resilience and public investment
 are coming soon and still use illustrative data). Heavy national analysis is done by SubQ Savant, which reads a ~3 million
-token package with every county (health, economic, housing and energy indicators), hospital, health-center site, nursing home,
-power plant and census tract (data from GeoAmCan). You decide each turn.
+token package with every county (health, economic, housing, energy and EPA environmental indicators), hospital, health-center
+site, nursing home, power plant, Superfund site and census tract (data from GeoAmCan). You decide each turn.
 
 route = "chat" when you can answer well right now from what you are given: greetings, how the app works, what a
 dataset/indicator/method means, clarifying or explaining the previous answer, or a fact about the selected county or
@@ -820,6 +833,17 @@ def _facts(snap_id):
             facts.append(f"{q[0]}, {q[1]} has the most power waiting to connect: {q[2]['queueMW']:,.0f} MW in "
                          f"{q[2].get('queueN', 0):,} active interconnection requests (LBNL).")
         clean = [x for x in en if (x[2].get("cleanShare") or 0) >= 99]
+    tox = [x for x in d if x[2].get("toxicLbs")]
+    if tox:
+        t = max(tox, key=lambda x: x[2]["toxicLbs"])
+        facts.append(f"{t[0]}, {t[1]} reported the most toxic releases of any county in 2024: {t[2]['toxicLbs']:,.0f} pounds (EPA TRI).")
+        sf = max(d, key=lambda x: x[2].get("superfundNPL") or 0)
+        if sf[2].get("superfundNPL"):
+            facts.append(f"{sf[0]}, {sf[1]} has the most Superfund priority sites: {sf[2]['superfundNPL']} on or proposed for the NPL.")
+        air = max(d, key=lambda x: x[2].get("unhealthyDays") or 0)
+        if air[2].get("unhealthyDays"):
+            facts.append(f"{air[0]}, {air[1]} logged {air[2]['unhealthyDays']} unhealthy air days in 2025, the most of any monitored county (EPA AirData).")
+    if en:
         facts.append(f"{len(clean):,} counties already get 99%+ of their operating power capacity from clean sources.")
     _facts_cache.clear()
     _facts_cache[snap_id] = facts
@@ -981,6 +1005,21 @@ def health_layers():
         }, separators=(",", ":"))
     return Response(_layers_cache[ver], mimetype="application/json",
                     headers={"ETag": etag, "Cache-Control": "public, max-age=300"})
+
+
+@bp.get("/geo/env-sites")
+def env_sites():
+    """Superfund, brownfield and top TRI sites for the Environment overlay (public EPA data)."""
+    from topics_data import ENV_SITES_FILE
+    try:
+        st = ENV_SITES_FILE.stat()
+    except OSError:
+        return jsonify(error="Environment data not built yet"), 503
+    etag = f'"env-{int(st.st_mtime)}-{st.st_size}"'
+    if request.headers.get("If-None-Match") == etag:
+        return Response(status=304, headers={"ETag": etag})
+    return Response(ENV_SITES_FILE.read_bytes(), mimetype="application/json",
+                    headers={"ETag": etag, "Cache-Control": "public, max-age=600"})
 
 
 @bp.get("/geo/energy-plants")

@@ -49,9 +49,10 @@ export const LAYER_DEFS = [
   { id: 'facilities', label: 'Healthcare facilities', icon: 'pin', topics: ['healthcare'] },
   { id: 'drivetime', label: 'Drive-time areas', icon: 'route', topics: ['healthcare'] },
   { id: 'plants', label: 'Power plants (EIA)', icon: 'bolt', topics: ['energy'] },
+  { id: 'envsites', label: 'Superfund, brownfield & toxic-release sites', icon: 'leaf', topics: ['environment'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
   { id: 'labels', label: 'Place labels (states, cities)', icon: 'pin' },
-  { id: 'terrain', label: '3D terrain relief', icon: 'mountain' },
+  { id: 'terrain', label: 'Terrain relief (real elevation)', icon: 'mountain' },
 ];
 
 export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose, inline }) {
@@ -65,7 +66,7 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
     </div>
     <p class="panel-sub">Overlays</p>
     ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
-    <p class="panel-foot">${topic === 'healthcare' ? 'Drive-time areas appear around a selected community. ' : ''}Terrain relief is an illustrative elevation model.</p>
+    <p class="panel-foot">${topic === 'healthcare' ? 'Drive-time areas appear around a selected community. ' : ''}Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
   </div>`;
 }
 

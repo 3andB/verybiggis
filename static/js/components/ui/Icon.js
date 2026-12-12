@@ -4,6 +4,7 @@ import { html } from '../../lib/preact.js';
 const P = {
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+  leaf: '<path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 15M5 19l7-7"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',

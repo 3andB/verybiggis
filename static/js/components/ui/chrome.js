@@ -49,7 +49,7 @@ export function Footer() {
         <a href="#explore">Explore America</a><a href="#care">Where America Needs Care</a><a href="#how">How it works</a>
         <a href="#saved">Saved research</a><a href="#signin">Sign in</a><a href="#account">Settings</a>
       </nav>
-      <p class="footer-note">Healthcare, economy, housing and energy use public data from GeoAmCan (CDC, HRSA, CMS, BLS, BEA, Census, FHFA, EIA, LBNL, USGS), analysed by SubQ Savant. Education, community resilience and public investment are still illustrative and labelled as such.</p>
+      <p class="footer-note">Healthcare, economy, housing, energy and environment use public data from GeoAmCan (CDC, HRSA, CMS, BLS, BEA, Census, FHFA, EIA, LBNL, USGS, EPA), analysed by SubQ Savant. Education, community resilience and public investment are still illustrative and labelled as such.</p>
     </div>
     <div class="wrap footer-base">
       <${PoweredBy} variant="footer" />

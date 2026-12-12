@@ -36,7 +36,7 @@ export function baseStyle(geo) {
   };
 }
 
-export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onClick, getTooltip, boundaries = true, interactive = true, class: cls = '', label = 'Interactive map of the United States', onViewChange, fitUS, padFn }) {
+export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onClick, getTooltip, boundaries = true, terrain = false, interactive = true, class: cls = '', label = 'Interactive map of the United States', onViewChange, fitUS, padFn }) {
   const el = useRef();
   const st = useRef({});
   // keep latest callbacks without re-creating the map
@@ -76,7 +76,14 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
       home: (duration = 1600) => map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true }),
       resize: () => map.resize(),
     };
-    map.on('load', () => { st.current.loaded = true; if (fitUS) api.home(0); applyBoundaries(map, st.current.boundaries ?? true); onReady?.(api); });
+    // Smoother mouse: gentler wheel steps and a soft glide after a drag.
+    if (interactive) {
+      map.scrollZoom.setWheelZoomRate(1 / 520);
+      map.scrollZoom.setZoomRate(1 / 140);
+      map.dragPan.enable({ linearity: 0.22, easing: t => 1 - (1 - t) ** 3, deceleration: 2600, maxSpeed: 1600 });
+    }
+    map.on('load', () => { st.current.loaded = true; if (fitUS) api.home(0); applyBoundaries(map, st.current.boundaries ?? true); applyTerrain(map, st.current.terrain); onReady?.(api); });
+    map.on('zoomend', () => { if (st.current.terrain) applyTerrain(map, true); });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(el.current);
     return () => { ro.disconnect(); map.remove(); st.current = {}; };
@@ -84,6 +91,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
 
   useEffect(() => { st.current.overlay?.setProps({ layers }); }, [layers]);
   useEffect(() => { st.current.boundaries = boundaries; if (st.current.loaded) applyBoundaries(st.current.map, boundaries); }, [boundaries]);
+  useEffect(() => { st.current.terrain = terrain; if (st.current.loaded) applyTerrain(st.current.map, terrain); }, [terrain]);
 
   return html`<div class=${`mapview ${cls}`} ref=${el} role="application" aria-label=${label}></div>`;
 }
@@ -105,6 +113,29 @@ function lighting() {
       fill: new deck.DirectionalLight({ color: [140, 220, 235], intensity: 0.55, direction: [-4, -3, -2] }),
     })];
   } catch { return []; }
+}
+
+// Real shaded relief from the open AWS Terrain Tiles (Terrarium PNG, USGS 3DEP / SRTM), loaded only when turned on.
+const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+function applyTerrain(map, on) {
+  if (on) {
+    if (!map.getSource('dem')) {
+      map.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 12,
+        attribution: 'Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM)' });
+      map.addSource('dem-shade', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 12 });
+      map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-shade', paint: {
+        'hillshade-exaggeration': 0.85, 'hillshade-shadow-color': '#02060d', 'hillshade-highlight-color': '#d9e7ef',
+        'hillshade-accent-color': '#1c3550', 'hillshade-illumination-direction': 315 } }, 'county-lines');
+    }
+    // Full 3D only when nothing is drawn on top (deck layers can't drape onto MapLibre terrain).
+    const z = map.getZoom();
+    map.setTerrain(on === '3d' ? { source: 'dem', exaggeration: Math.max(3, Math.min(18, 18 - (z - 3.5) * 4)) } : null);
+  } else if (map.getSource('dem')) {
+    map.setTerrain(null);
+    if (map.getLayer('hillshade')) map.removeLayer('hillshade');
+    map.removeSource('dem-shade');
+    map.removeSource('dem');
+  }
 }
 
 function homePadding(map) {

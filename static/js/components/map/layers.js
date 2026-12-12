@@ -16,12 +16,13 @@ export function metricColor(model, metric, year) {
   };
 }
 
-export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1 }) {
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1, fade = 1 }) {
   const color = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
     id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
     autoHighlight: true, highlightColor: [245, 240, 230, 90],
+    opacity: fade,
     getFillColor: f => {
       const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
       const col = color(c);
@@ -52,22 +53,13 @@ export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, i
   });
 }
 
-export function terrainLayer({ geo, model }) {
-  const hyps = [[18, 52, 66], [48, 104, 96], [140, 150, 112], [205, 186, 150], [245, 240, 230]];
-  return new deck.GeoJsonLayer({
-    id: 'terrain', data: geo.countiesFC, extruded: true, filled: true, stroked: false, pickable: false,
-    getFillColor: f => { const c = model.byFips.get(f.id); return c ? [...ramp(hyps, clamp(c.elev / 3000, 0, 1)), 235] : [0, 0, 0, 0]; },
-    getElevation: f => (model.byFips.get(f.id)?.elev || 0) * 28,
-    material: { ambient: 0.4, diffuse: 0.75, shininess: 8 },
-    transitions: { getElevation: 900 },
-  });
-}
 
 export function heatLayer({ model, year, metric }) {
   const data = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) }));
   return new deck.HeatmapLayer({
-    id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 42, intensity: 1.2, threshold: 0.04,
-    colorRange: [[14, 40, 70], [22, 96, 120], [31, 156, 149], [95, 220, 211], [242, 176, 69], [252, 236, 200]],
+    id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 55, intensity: 1.8, threshold: 0.03, opacity: 0.85,
+    parameters: { depthTest: false },
+    colorRange: [[255, 120, 60, 0], [255, 120, 60, 90], [255, 150, 70, 150], [255, 190, 90, 200], [255, 225, 150, 235], [255, 250, 225, 255]],
     aggregation: 'SUM', updateTriggers: { getWeight: [year, metric] },
   });
 }
@@ -177,5 +169,20 @@ export function energyLayer({ plants, zoom }) {
     getPosition: d => d.p, getElevation: d => 6000 + Math.sqrt(d.mw) * 5200,
     getFillColor: d => [...(TECH_COLORS[d.t] || TECH_COLORS.other), d.s === 'planned' ? 120 : 235],
     material: { ambient: 0.7, diffuse: 0.6, shininess: 60 }, updateTriggers: { radius: zoom },
+  });
+}
+
+// Environment overlay: Superfund priority sites (red rings), other Superfund (rose), brownfields (amber / green when
+// ready for reuse) and the largest TRI toxic releasers (violet, sized by pounds).
+export function envLayer({ sites, zoom }) {
+  const z = Math.max(0.6, Math.min(2.2, (zoom - 2.5) / 2));
+  const col = d => (d.k === 'npl' ? [235, 70, 70, 235] : d.k === 'sf' ? [240, 140, 150, 200] : d.k === 'tri' ? [170, 120, 235, 190]
+    : d.v ? [110, 210, 120, 200] : [242, 176, 69, 200]);
+  return new deck.ScatterplotLayer({
+    id: 'env-sites', data: sites, pickable: true, radiusUnits: 'pixels', stroked: true, filled: true, lineWidthUnits: 'pixels',
+    getPosition: d => d.p, getFillColor: d => (d.k === 'npl' ? [235, 70, 70, 60] : col(d)), getLineColor: col,
+    getLineWidth: d => (d.k === 'npl' ? 2 : 0.6),
+    getRadius: d => z * (d.k === 'npl' ? 6 : d.k === 'tri' ? 2 + Math.min(8, Math.log10(1 + d.v) - 2) : d.k === 'sf' ? 3.5 : 2.2),
+    parameters: { depthTest: false }, updateTriggers: { getRadius: zoom },
   });
 }

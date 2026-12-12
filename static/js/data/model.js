@@ -329,6 +329,13 @@ export const ABOUT_REAL = {
   energyPer1k: 'Operating power-plant capacity in megawatts per 1,000 residents (EIA-860M). High values mark counties that host plants serving a wider region.',
   queueMW: 'Megawatts requested by projects actively waiting to connect to the grid (Lawrence Berkeley National Laboratory interconnection queues, through 2025).',
   fossilMW: 'Operating coal, natural-gas and oil generating capacity in megawatts (EIA-860M).',
+  envBurden: 'How much pollution and contaminated land a county carries, 0–100 (higher = heavier). It blends toxic releases per ' +
+    'resident (EPA Toxics Release Inventory 2024, 30%), unhealthy air days (EPA AirData 2025, 25%; only counties with monitors), ' +
+    'Superfund priority sites (25%) and brownfield properties per resident (20%), each ranked against every county.',
+  toxicLbsPer1k: 'Pounds of toxic chemicals that TRI-reporting facilities released in 2024, per 1,000 residents (EPA Toxics Release Inventory).',
+  unhealthyDays: 'Days in 2025 when air quality was unhealthy for sensitive groups or worse (EPA AirData). Counties without an air monitor have no value.',
+  superfundNPL: 'EPA Superfund sites on, or proposed for, the National Priorities List: the most serious contaminated sites in the country.',
+  brownfields: 'Former industrial or commercial properties that EPA brownfield grants have assessed or cleaned up (ACRES).',
 };
 
 export function applyRealData(model, layers, facilities) {

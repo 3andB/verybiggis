@@ -117,3 +117,21 @@ def test_energy_plants_route_serves_public_points(client=None):
         assert set(p) == {"id", "n", "f", "t", "mw", "s", "p", "ev"}
         assert r.headers.get("ETag")
         assert c.get("/api/geo/energy-plants", headers={"If-None-Match": r.headers["ETag"]}).status_code == 304
+
+
+def test_environment_metrics_route_to_environment_topic():
+    from research import result_topics, _metric_for
+    assert result_topics("envBurden", {"x": "envBurden", "y": "shortage"}) == ["environment", "healthcare"]
+    assert _metric_for("Where is pollution worst near Superfund sites?") == "envBurden"
+
+
+def test_env_sites_route_serves_public_points():
+    from app import app
+    from topics_data import ENV_SITES_FILE
+    if not ENV_SITES_FILE.exists():
+        return
+    with app.test_client() as c:
+        r = c.get("/api/geo/env-sites")
+        assert r.status_code == 200
+        assert set(r.get_json()["sites"][0]) == {"k", "n", "f", "v", "p", "ev"}
+        assert c.get("/api/geo/env-sites", headers={"If-None-Match": r.headers["ETag"]}).status_code == 304

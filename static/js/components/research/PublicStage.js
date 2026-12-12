@@ -114,7 +114,6 @@ export function TitleBar({ topicName }) {
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
   const reading = now ? now.reasoning_chunks * TOK_PER_CHUNK : 0;
   const tokens = useCountUp(now ? (st.package?.est_tokens || 0) + reading : null);
-  const nFacts = useFactCount();
   const pos = at && at.i >= 0 ? at.i : (st?.latest || []).findIndex(r => r.id === ma?.id);
   const playPause = () => (story?.playing ? pauseStory() : story ? resumeStory() : olderAnalysis());
   return html`<div class="titlebar">
@@ -131,22 +130,13 @@ export function TitleBar({ topicName }) {
       </div>
     </div>
     ${now && html`<button class="tb-live hl-live" onClick=${() => openModal('subq', { tab: 'now' })} title="Watch the live analysis">
-      <span class="hl-badge"><span class="ps-dot is-live"></span>Live analysis</span>
+      <span class="tl-row"><span class="hl-badge"><span class="ps-dot is-live"></span>Live analysis</span>
+        <span class="hl-stats"><b>${dur(now.elapsed + drift)}</b><b>${tok(tokens)} tokens</b><em>${phaseName(now.phase)}</em></span></span>
       <span class="hl-name">${now.question}</span>
-      <span class="hl-stats"><b>${dur(now.elapsed + drift)}</b><b>${tok(tokens)} tokens</b><em>${phaseName(now.phase)}</em></span>
     </button>`}
-    <button class="tb-facts" onClick=${() => openModal('facts')} title="Every stand-out fact SubQ has found">
-      <${Icon} name="star" size=${18} /><span><b>Stand-out facts</b>${nFacts ? html`<em>${nFacts} found by SubQ</em>` : ''}</span></button>
   </div>`;
 }
 
-let factCount = null;
-function useFactCount() {
-  const [n, setN] = useState(factCount);
-  const latest = useApp(s => s.publicStatus?.latest?.[0]?.id);
-  useEffect(() => { api('/public/facts').then(d => { factCount = d.standouts?.length || 0; setN(factCount); }, () => {}); }, [latest]);
-  return n;
-}
 
 const PHASE_NAMES = { queue: 'Waiting for its slot', sending: 'Sending the package', reading: 'Reading every county', reasoning: 'Reasoning',
   writing: 'Writing the answer', validating: 'Checking findings', waiting: 'Waiting for capacity' };

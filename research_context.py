@@ -17,7 +17,7 @@ from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchReques
 # Numeric CSV is token-dense: SubQ measured ~1.77 chars/token on our first live run.
 CHARS_PER_TOKEN = float(os.environ.get("CONTEXT_CHARS_PER_TOKEN", "1.75"))
 # Leave ~10% of the 4M window for the question and Savant's reasoning + answer.
-TOKEN_BUDGET = int(os.environ.get("CONTEXT_TOKEN_BUDGET", "3600000"))
+TOKEN_BUDGET = int(os.environ.get("CONTEXT_TOKEN_BUDGET", "3750000"))
 
 
 def chars_per_token():
@@ -54,6 +54,9 @@ DATASETS = {
     "lbnl-interconnection-queues": {"name": "Interconnection queue requests", "owner": "Lawrence Berkeley National Laboratory", "vintage": "through 2025-12-31"},
     "usgs-wind-turbines": {"name": "U.S. Wind Turbine Database", "owner": "USGS", "vintage": "2026-09-28"},
     "usgs-solar-arrays": {"name": "Large-scale solar array footprints", "owner": "USGS", "vintage": "2026-04-14"},
+    "epa": {"name": "EPA AirData county AQI and Toxics Release Inventory", "owner": "U.S. EPA", "vintage": "AirData 2025 / TRI 2024"},
+    "epa-superfund": {"name": "Superfund NPL and SAA sites", "owner": "U.S. EPA", "vintage": "2026-11-21"},
+    "epa-brownfields": {"name": "Brownfields properties (ACRES)", "owner": "U.S. EPA", "vintage": "2026-11-19"},
 }
 
 COUNTY_COLS = [  # (header, data key)
@@ -81,6 +84,11 @@ COUNTY_COLS = [  # (header, data key)
     ("en_mw", "energyCap"), ("en_mw1k", "energyPer1k"), ("clean", "cleanShare"), ("fossil_mw", "fossilMW"),
     ("plan_mw", "plannedMW"), ("ret_mw", "retiredMW"), ("q_n", "queueN"), ("q_mw", "queueMW"),
     ("turbines", "windTurbines"), ("solar_mw", "solarMW"), ("transition", "energyTransition"),
+    # environment
+    ("aqi", "medianAQI"), ("bad_air", "unhealthyDays"), ("pm25d", "pm25Days"), ("o3d", "ozoneDays"),
+    ("tri_lbs", "toxicLbs"), ("tri_lbs1k", "toxicLbsPer1k"), ("tri_fac", "triFacilities"), ("pfas_fac", "pfasFacilities"),
+    ("npl", "superfundNPL"), ("sf_all", "superfundAll"), ("bf", "brownfields"), ("bf_ready", "brownfieldsReady"),
+    ("env", "envBurden"),
 ]
 
 HOSPITAL_TYPES = {
@@ -110,9 +118,15 @@ Energy (EIA-860M Oct 2026, LBNL queues 2025, USGS wind/solar): en_mw=operating g
 residents; clean=% of operating MW from solar/wind/hydro/geothermal/nuclear/storage; fossil_mw=operating coal/gas/oil MW;
 plan_mw=planned new MW; ret_mw=retired fossil MW; q_n/q_mw=active interconnection-queue requests and requested MW;
 turbines=wind turbines; solar_mw=large solar array MW; transition=verybiggis energy transition index 0-100 (higher = faster).
+Environment (EPA): aqi=median AQI 2025; bad_air=days unhealthy for sensitive groups or worse 2025; pm25d/o3d=days PM2.5/ozone was the
+main pollutant (AirData covers monitored counties only; blank = no monitor); tri_lbs=pounds of toxic releases reported to TRI 2024;
+tri_lbs1k=per 1,000 residents; tri_fac=TRI facilities; pfas_fac=TRI facilities reporting a PFAS chemical; npl=Superfund sites final or
+proposed on the National Priorities List; sf_all=all listed Superfund sites; bf=EPA ACRES brownfield properties; bf_ready=ready for reuse;
+env=verybiggis environmental burden index 0-100 (higher = heavier burden).
 Blank = not reported or not yet built.
 hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
 nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
+contaminated_sites: every EPA Superfund site with a published location; kind npl=on or proposed for the NPL, sf=other listed site.
 power_plants: EIA plants >=1 MW; tech=main technology by MW; mw=nameplate MW; status=operating or planned.
 tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
 pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1.
@@ -168,6 +182,11 @@ def build_sections(snapshot_id):
                         r3(f.lon), r3(f.lat)] for f in nh])},
         {"key": "tracts", "label": "Census tracts", "rows": len(tracts), "text": _tract_text(tracts)},
     ]
+    sites = [x for x in _env_sites() if x["k"] in ("npl", "sf")]
+    if sites:
+        sections.insert(5, {"key": "contaminated_sites", "label": "Superfund sites", "rows": len(sites),
+                            "text": _csv(["kind", "name", "county_fips", "status", "lon", "lat"],
+                                         [[x["k"], x["n"], x["f"], x["v"], round(x["p"][0], 2), round(x["p"][1], 2)] for x in sites])})
     plants = _plants()
     if plants:
         sections.insert(5, {"key": "power_plants", "label": "Power plants", "rows": len(plants),
@@ -175,6 +194,14 @@ def build_sections(snapshot_id):
                                          [[p["id"], p["n"], p["f"], p["t"], p["mw"], p["s"], round(p["p"][0], 2), round(p["p"][1], 2)]
                                           for p in plants])})
     return sections
+
+
+def _env_sites():
+    from topics_data import ENV_SITES_FILE
+    try:
+        return json.loads(ENV_SITES_FILE.read_text())["sites"]
+    except (OSError, ValueError, KeyError):
+        return []
 
 
 def _plants():
@@ -223,14 +250,14 @@ def get_package(snap: ContextSnapshot):
         if key in _cache:
             return _cache[key]
     sections = build_sections(snap.id)
-    head = "# verybiggis national community context package (healthcare, economy, housing, energy)\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    head = "# verybiggis national community context package (healthcare, economy, housing, energy, environment)\n\n" + _methodology(snap) + "\n\n" + LEGEND
     cpt = chars_per_token()
     budget_chars = int(TOKEN_BUDGET * cpt)
     notes = []
     # Trim from the least essential end if over budget (tracts first, then nursing homes).
     def total():
         return len(head) + sum(len(s["text"]) + 40 for s in sections)
-    for drop in ("tracts", "power_plants", "nursing_homes", "health_centers"):
+    for drop in ("tracts", "contaminated_sites", "power_plants", "nursing_homes", "health_centers"):
         if total() <= budget_chars:
             break
         sec = next(s for s in sections if s["key"] == drop)

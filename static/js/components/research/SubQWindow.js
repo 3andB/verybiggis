@@ -1,7 +1,8 @@
 // The right-hand column of the map: what SubQ is reading (raw numbers), the queue, and the SubQ Analysis window.
 import { html, useEffect, useState } from '../../lib/preact.js';
 import { app, useApp, openModal } from '../../state/store.js';
-import { fetchPublicResult } from '../../state/actions.js';
+import { fetchPublicResult, gotoFact } from '../../state/actions.js';
+import { api } from '../../services/http.js';
 import { useTick, useCountUp, dur, tok, phaseName, TOK_PER_CHUNK } from './PublicStage.js';
 import { SECTION_COLORS } from './SubQShowcase.js';
 import { Icon } from '../ui/Icon.js';
@@ -138,5 +139,35 @@ export function SubQWindow() {
     ${st?.line?.length > 0 && html`<p class="sw-queue"><span>Next</span> “${st.line[0].question}”${st.line.length > 1 ? ` +${st.line.length - 1} more` : ''}</p>`}
     <div class="sw-feats">${FEATURES.map(f => html`<span>${f}</span>`)}</div>
     <button class="btn btn-primary btn-sm sw-more" onClick=${more}>MORE <${Icon} name="arrowR" size=${14} /></button>
+  </section>`;
+}
+
+// Stand-out facts card (right column, under Next questions): browse every fact SubQ has found; click to fly there.
+let factsCache = null;
+export function FactsCard() {
+  const latest = useApp(s => s.publicStatus?.latest?.[0]?.id);
+  const tour = useApp(s => s.factTour);
+  const [facts, setFacts] = useState(factsCache);
+  const [i, setI] = useState(0);
+  useEffect(() => { api('/public/facts').then(d => { factsCache = d.standouts || []; setFacts(factsCache); }, () => {}); }, [latest]);
+  if (!facts?.length) return null;
+  const k = tour && tour.i >= 0 ? tour.i : i;
+  const f = facts[((k % facts.length) + facts.length) % facts.length];
+  const go = d => {
+    const n = (k + d + facts.length) % facts.length;
+    setI(n);
+    if (!app.get().factTour) app.set({ factTour: { facts, i: -1, playing: false } });
+    gotoFact(n);
+  };
+  return html`<section class="rs-panel facts-card float-panel" aria-label="Stand-out facts">
+    <p class="rs-kicker"><span><${Icon} name="star" size=${12} /> Stand-out facts</span><em>${facts.length} found by SubQ</em></p>
+    <button class="fc-fact" onClick=${() => go(0)} title="Show this fact on the map">
+      <b>${f.title}</b><span>${f.fact || f.text || ''}</span></button>
+    <div class="fc-nav">
+      <button class="icon-btn" aria-label="Previous fact" onClick=${() => go(-1)}><${Icon} name="chevL" size=${16} /></button>
+      <small>${(k % facts.length) + 1} / ${facts.length}</small>
+      <button class="icon-btn" aria-label="Next fact" onClick=${() => go(1)}><${Icon} name="chevR" size=${16} /></button>
+      <button class="text-link small" onClick=${() => openModal('facts')}>All facts →</button>
+    </div>
   </section>`;
 }

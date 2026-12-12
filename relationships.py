@@ -12,6 +12,7 @@ HEADLINE = [
     ("housingPressure", "pressure", True), ("housingBurden", "rentburden", True), ("homeValue", "homeval", None),
     ("hpiGrowth5", "hpi5", None),
     ("energyTransition", "transition", None), ("cleanShare", "clean", None), ("energyPer1k", "en_mw1k", None),
+    ("envBurden", "env", True), ("toxicLbsPer1k", "tri_lbs1k", True),
 ]
 
 REGIONS = {  # Census regions by state FIPS
