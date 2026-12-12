@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import time
 
 import requests
 
@@ -14,11 +15,13 @@ class SubQError(RuntimeError):
     pass
 
 
-def chat_json(messages, schema, *, on_progress=None, max_tokens=24000, timeout=900):
+def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=1500):
     """Run one structured-output completion.
 
-    on_progress(kind, value) is called with ("first_token", None) and
-    ("tokens", approx_streamed_tokens) while streaming.
+    on_progress(kind, value) is called with ("first_token", None), ("reasoning", chunks)
+    and ("tokens", approx_answer_tokens) while streaming. Savant streams one
+    {"reasoning": null} chunk per reasoning step; the reasoning text itself arrives
+    encrypted at the end, so chunk counts are the only live progress signal.
     Returns (parsed_json, usage_dict, model_id).
     """
     key = os.environ.get("SUBQ_API_KEY")
@@ -27,7 +30,9 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=24000, timeout=9
     body = {
         "model": os.environ.get("SUBQ_MODEL", "subq-savant-1.4"),
         "messages": messages,
-        "max_tokens": max_tokens,
+        # Reasoning shares this cap with the answer: at ~2.8M input tokens Savant used
+        # all of a 24k cap reasoning. Leave generous room (the window is 4M in + out).
+        "max_tokens": max_tokens or int(os.environ.get("SUBQ_MAX_TOKENS", "100000")),
         "reasoning_effort": os.environ.get("SUBQ_REASONING_EFFORT", "high"),
         "response_format": {"type": "json_schema",
                             "json_schema": {"name": "verybiggis_research", "strict": True, "schema": schema}},
@@ -35,11 +40,27 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=24000, timeout=9
         "stream_options": {"include_usage": True},
     }
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    try:
-        r = requests.post(f"{BASE_URL}/chat/completions", json=body, headers=headers,
-                          stream=True, timeout=(30, timeout))
-    except requests.RequestException as exc:
-        raise SubQError(f"Could not reach SubQ: {exc}") from exc
+    # SubQ limits concurrent *input tokens* per account: a ~2.8M-token request gets 429 while another
+    # is in flight. Our queue normally prevents that; back off and retry for capacity used elsewhere.
+    deadline, delay = time.monotonic() + float(os.environ.get("SUBQ_RETRY_MAX", "600")), 15
+    while True:
+        try:
+            r = requests.post(f"{BASE_URL}/chat/completions", json=body, headers=headers,
+                              stream=True, timeout=(30, timeout))
+        except requests.RequestException as exc:
+            raise SubQError(f"Could not reach SubQ: {exc}") from exc
+        if r.status_code not in (429, 503) or time.monotonic() + delay > deadline:
+            break
+        try:
+            wait = float(r.headers.get("Retry-After") or delay)
+        except ValueError:
+            wait = delay
+        r.close()
+        log.warning("SubQ HTTP %s (capacity); retrying in %ss", r.status_code, wait)
+        on_progress and on_progress("waiting", round(wait))
+        time.sleep(wait)
+        delay = min(delay * 2, 120)
+    on_progress and on_progress("waiting", 0)
 
     if r.status_code != 200:
         detail = r.text[:500]
@@ -50,7 +71,7 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=24000, timeout=9
             return _non_stream(body, headers, timeout)
         raise SubQError(f"SubQ HTTP {r.status_code}: {detail}")
 
-    content, usage, model, seen, streamed = [], {}, body["model"], False, 0
+    content, usage, model, seen, streamed, reasoning_chunks = [], {}, body["model"], False, 0, 0
     with r:
         for raw in r.iter_lines(decode_unicode=True):
             if not raw or not raw.startswith("data:"):
@@ -67,17 +88,21 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=24000, timeout=9
             model = chunk.get("model") or model
             if chunk.get("usage"):
                 usage = chunk["usage"]
+            piece = ""
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 piece = delta.get("content") or ""
-                thinking = delta.get("reasoning_content") or delta.get("reasoning") or ""
-                if (piece or thinking) and not seen:
+                if "reasoning" in delta or "reasoning_content" in delta:
+                    reasoning_chunks += 1
+                    if on_progress and reasoning_chunks % 25 == 0:
+                        on_progress("reasoning", reasoning_chunks)
+                if piece and not seen:
                     seen = True
                     on_progress and on_progress("first_token", None)
                 if piece:
                     content.append(piece)
-                streamed += len(piece) + len(thinking)
-            if on_progress and streamed:
+                    streamed += len(piece)
+            if on_progress and piece:
                 on_progress("tokens", streamed // 4)
     text = "".join(content).strip()
     if not text:

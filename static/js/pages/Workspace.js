@@ -149,7 +149,10 @@ export function Workspace() {
         <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)}><${Icon} name="layers" size=${17} /><span>Layers</span></button>
       </div>
 
-      ${s.highlightLabel && html`<div class="hl-banner float-panel"><span class="dot-warm"></span><span>Showing <strong>${s.highlightLabel}</strong></span><button class="text-link small" onClick=${clearHighlights}>Clear</button></div>`}
+      ${s.highlightLabel && html`<div class=${`hl-banner float-panel ${s.highlightQuestion ? 'has-q' : ''}`}><span class="dot-warm"></span>
+        <span class="hl-text">${s.highlightQuestion && html`<q class="hl-q" title=${s.highlightQuestion}>${s.highlightQuestion}</q>`}
+          <span class="hl-what">Showing <strong>${s.highlightLabel}</strong>${s.highlights.length ? ` · ${s.highlights.length} ${s.highlights.length === 1 ? 'county' : 'counties'}` : ''}</span></span>
+        <button class="text-link small" onClick=${clearHighlights}>Clear</button></div>`}
       ${s.comparePick && html`<div class="hl-banner float-panel is-pick"><${Icon} name="columns" size=${16} /><span>Click a second community to compare</span><button class="text-link small" onClick=${() => app.set({ comparePick: false })}>Cancel</button></div>`}
 
       ${layerOpen && html`<${LayerPanel} layers=${s.layers} metric=${s.metric} metrics=${[...new Set([...topic.metrics, 'density', 'share65', 'poverty', 'shortage'])]}

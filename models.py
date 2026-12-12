@@ -106,6 +106,8 @@ class ResearchRequest(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     finished_at = db.Column(db.DateTime(timezone=True))
+    # Queued: refreshed every few seconds by the waiting stream. Running: when SubQ work started.
+    heartbeat_at = db.Column(db.DateTime(timezone=True))
     ip_hash = db.Column(db.String(64), nullable=False, index=True)
     question = db.Column(db.Text, nullable=False)
     cache_key = db.Column(db.String(64), nullable=False, index=True)
@@ -119,3 +121,24 @@ class ResearchRequest(db.Model):
     latency_ms = db.Column(db.Integer)
     result = db.Column(db.JSON)
     error = db.Column(db.Text)
+
+
+class ContextExport(db.Model):
+    """A GeoAmCan /v1/export/context job owned by this server (never exposed to browsers)."""
+    __tablename__ = "context_exports"
+
+    id = db.Column(db.Integer, primary_key=True)
+    job_id = db.Column(db.String(64), unique=True)
+    idempotency_key = db.Column(db.String(80), nullable=False, unique=True)
+    request_key = db.Column(db.String(64), nullable=False, index=True)
+    area_key = db.Column(db.String(80), index=True)
+    request = db.Column(db.JSON, nullable=False)
+    state = db.Column(db.String(20), nullable=False, default="new")
+    manifest = db.Column(db.JSON)
+    records = db.Column(db.Integer)
+    context_tokens = db.Column(db.Integer)
+    local_dir = db.Column(db.String(512))
+    error = db.Column(db.Text)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at = db.Column(db.DateTime(timezone=True))
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)

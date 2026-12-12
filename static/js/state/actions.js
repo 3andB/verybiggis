@@ -14,11 +14,11 @@ export function fitFips(fips, opts) {
 
 export function showFindings(resp, finding) {
   const fips = finding ? finding.fips : resp.flagged;
-  app.set({ highlights: fips, highlightLabel: finding ? finding.region : resp.title, metric: resp.metric, year: resp.year, layers: { ...app.get().layers, choropleth: true, terrain: false } });
+  app.set({ highlights: fips, highlightLabel: finding ? finding.region : resp.title, highlightQuestion: resp.question || null, metric: resp.metric, year: resp.year, layers: { ...app.get().layers, choropleth: true, terrain: false } });
   fitFips(fips, finding ? { maxZoom: 7.2 } : { maxZoom: 5.2, pitch: 40 });
 }
 
-export function clearHighlights() { app.set({ highlights: [], highlightLabel: null }); }
+export function clearHighlights() { app.set({ highlights: [], highlightLabel: null, highlightQuestion: null }); }
 
 export function selectCommunity(fips, { fly = true } = {}) {
   const s = app.get();

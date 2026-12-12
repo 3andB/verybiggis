@@ -17,7 +17,7 @@ function SavedItem({ item, geo, model }) {
   const colorFor = useCallback((fips) => (set.has(fips) ? '#f2b045' : rampColor('tide', 0.12, 0.9)), [set]);
   const open = () => {
     const r = { ...buildResponse(model, item.question, { intentId: item.intent }), simulated: true };
-    app.set(s => ({ conversation: [...s.conversation, { id: 'saved-' + item.id + Date.now(), question: item.question, status: 'done', response: r }], panelOpen: true, panelTab: 'ask', highlights: r.flagged, highlightLabel: r.title, metric: r.metric, year: r.year }));
+    app.set(s => ({ conversation: [...s.conversation, { id: 'saved-' + item.id + Date.now(), question: item.question, status: 'done', response: r }], panelOpen: true, panelTab: 'ask', highlights: r.flagged, highlightLabel: r.title, highlightQuestion: item.question, metric: r.metric, year: r.year }));
     go(r.topic ? `explore-${r.topic}` : 'explore');
     setTimeout(() => mapApi.current && showFindings(r), 900);
   };

@@ -65,3 +65,44 @@ map's pre-2022 Connecticut counties vs. SVI's planning regions) render grey as "
 - gunicorn runs `gthread` workers (`--threads 8 --timeout 900`); nginx `location = /api/research`
   has buffering off and 900s timeouts. Backups of both configs are in `/root/`.
 - Admin: `/admin/research` lists every question with measured tokens, latency and errors.
+
+## GeoAmCan context exports (`/v1/export/context`)
+
+`geoamcan_export.py` runs the full export lifecycle server-side:
+create (with `Idempotency-Key`) → poll (honours `poll_after_seconds`) → read every manifest page
+(`next_offset`) → download each listed file, verify sha256, safely unzip into `data/exports/<job_id>/`.
+Jobs are stored in `context_exports` (job id, idempotency key, request, manifest, local path, 24h expiry),
+so a retry or restart resumes the same job, and an identical request reuses a finished export.
+A Postgres advisory lock keeps us to GeoAmCan's one-active-job-per-tenant rule. 429/503 back off.
+Error bodies are reduced to code/message/request_id; keys and download headers are never logged.
+
+Access check: `FLASK_APP=app venv/bin/flask geoamcan-export-check` (Bannock County 16005, `acs`, 10k tokens).
+
+**Status (2026-12-12):** entitlement granted. The Bannock check completes: 12 ACS records, release 2024,
+4,916 cl100k tokens, context.zip sha256 verified. Direct `GET /files/{id}` still returns 403 for our key, so
+downloads fall back to `POST /download-reference` and send its one-use header only to the returned GeoAmCan URL.
+Layout: `context/<dataset>.tsv` (evidence_id is a JSON array `[dataset, release_id, resolution, geoid, period,
+naics, component]`; metrics and margins_of_error are JSON objects), `<dataset>.meta.json`, `<dataset>.dictionary.json`.
+`purge_expired()` deletes local copies of expired jobs.
+
+## SubQ output budget
+
+At ~2.8M input tokens Savant can spend 24k+ tokens reasoning before it writes anything, so
+`SUBQ_MAX_TOKENS` defaults to 100000 and `SUBQ_REASONING_EFFORT=low` is set in `.env`.
+Savant streams one empty `{"reasoning": null}` chunk per reasoning step; the meter shows these as
+"≈ N reasoning tokens". gunicorn and nginx time out at 1500s.
+
+## Public analysis line (SubQ concurrency)
+
+SubQ caps *concurrent input tokens* per account, and one ~2.8M-token national package fills it (a second
+request gets HTTP 429 "Concurrent input tokens limit exceeded"). So:
+
+- **Chat is per visitor and instant** (OpenAI router; each browser keeps its own history).
+- **Map analyses share one public, Postgres-backed FIFO line** (`research_requests.status = 'queued'`).
+  One runs at a time (`SUBQ_CONCURRENT`, default 1); the next starts `SUBQ_COOLDOWN_S` (default 120) seconds
+  after the previous one finished. Waiting streams refresh `heartbeat_at` every 3s and get `stage {id:"queue",
+  position, cooldown}` events; a closed tab drops out of line after 60s. Max wait `SUBQ_QUEUE_MAX` (1500s).
+- **Identical questions share one run**: a request with the same cache key as a queued or running one follows it
+  and replays its result.
+- `subq_client` also retries 429/503 with backoff (`SUBQ_RETRY_MAX`, 600s) for capacity used elsewhere.
+- The map banner shows the question whose answer is on the map.

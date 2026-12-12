@@ -88,6 +88,33 @@ def build_health_context(states):
     Builder(states=[s.strip() for s in states.split(",") if s.strip()] or None, echo=click.echo).build()
 
 
+@app.cli.command("geoamcan-export-check")
+@click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
+@click.option("--datasets", default="acs")
+@click.option("--budget", default=10000, type=int)
+def geoamcan_export_check(geoid, datasets, budget):
+    """Prove our credential can run a GeoAmCan context export end to end."""
+    from geoamcan_export import ExportError, run_export
+    selection = {"country": "US", "area": {"type": "county", "geoid": geoid},
+                 "topic": f"County {geoid} context check", "datasets": datasets.split(","),
+                 "max_tokens": budget, "format": "compact", "compression": "zip"}
+    try:
+        row = run_export(selection, area_key=f"county:{geoid}", reuse=False,
+                         on_progress=lambda k, v: click.echo(f"  {k}: {v['state'] if isinstance(v, dict) else 'files verified'}"))
+    except ExportError as exc:
+        click.echo(f"FAILED during '{exc.operation}' (HTTP {exc.status}): {exc.detail}")
+        raise SystemExit(1)
+    m = row.manifest
+    click.echo(f"job {row.job_id}: {row.state}, {m.get('records')} records, {m.get('context_tokens')} "
+               f"tokens ({m.get('token_method')}), {m.get('processing_seconds')}s")
+    for d in m["datasets"]:
+        if d["status"] != "unsupported" or d["identifier"] in datasets.split(","):
+            click.echo(f"  {d['identifier']:<22} {d['status']:<16} records={d['records']:<6} release={d.get('release_id')} {d.get('release') or ''}")
+    for f in m.get("files") or []:
+        click.echo(f"  file {f['file_id']}: {f['bytes']:,} bytes sha256 ok")
+    click.echo(f"local copy: {row.local_dir}")
+
+
 @app.route("/")
 def home():
     frontend_config = {

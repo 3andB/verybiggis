@@ -12,7 +12,8 @@ from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchReques
 
 # Numeric CSV is token-dense: SubQ measured ~1.77 chars/token on our first live run.
 CHARS_PER_TOKEN = float(os.environ.get("CONTEXT_CHARS_PER_TOKEN", "1.75"))
-TOKEN_BUDGET = int(os.environ.get("CONTEXT_TOKEN_BUDGET", "3000000"))
+# Leave ~10% of the 4M window for the question and Savant's reasoning + answer.
+TOKEN_BUDGET = int(os.environ.get("CONTEXT_TOKEN_BUDGET", "3600000"))
 
 
 def chars_per_token():
@@ -74,7 +75,8 @@ rucc=USDA rural-urban continuum code 1 (large metro) .. 9 (most rural); er_mi=st
 gap=verybiggis healthcare access-gap index 0-100 (higher = larger gap; see methodology). Blank = not reported.
 hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
 nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
-tracts: geoid=11-digit tract (first 5 = county fips); same SVI fields as counties."""
+tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
+pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1."""
 
 
 def _fmt(v):
@@ -116,18 +118,30 @@ def build_sections(snapshot_id):
                         HOSPITAL_TYPES.get(f.data.get("type"), f.data.get("type")), "Y" if f.data.get("er") else "N",
                         f.data.get("beds"), f.data.get("rating"), r3(f.lon), r3(f.lat)] for f in hosp])},
         {"key": "health_centers", "label": "Health center sites", "rows": len(fq),
-         "text": _csv(["id", "name", "city", "st", "county_fips", "lon", "lat"],
-                      [[f.source_id, f.name, f.city, f.st, f.county_fips, r3(f.lon), r3(f.lat)] for f in fq])},
+         "text": _csv(["name", "county_fips", "lon", "lat"],
+                      [[f.name, f.county_fips, r3(f.lon), r3(f.lat)] for f in fq])},
         {"key": "nursing_homes", "label": "Nursing homes", "rows": len(nh),
-         "text": _csv(["ccn", "name", "city", "st", "beds", "rating", "lon", "lat"],
-                      [[f.source_id, f.name, f.city, f.st, f.data.get("beds"), f.data.get("rating"),
+         "text": _csv(["name", "city", "st", "beds", "rating", "lon", "lat"],
+                      [[f.name, f.city, f.st, f.data.get("beds"), f.data.get("rating"),
                         r3(f.lon), r3(f.lat)] for f in nh])},
-        {"key": "tracts", "label": "Census tracts", "rows": len(tracts),
-         "text": _csv(["geoid", "pop", "pct65", "pov150", "unins", "noveh", "svi"],
-                      [[t.geoid, t.data.get("E_TOTPOP"), t.data.get("EP_AGE65"), t.data.get("EP_POV150"),
-                        t.data.get("EP_UNINSUR"), t.data.get("EP_NOVEH"), t.data.get("RPL_THEMES")] for t in tracts])},
+        {"key": "tracts", "label": "Census tracts", "rows": len(tracts), "text": _tract_text(tracts)},
     ]
     return sections
+
+
+def _tract_text(tracts):
+    """Tracts grouped under '@<county fips>' lines; each row starts with the 6-digit tract code.
+    Percentages are rounded to whole numbers (tract margins of error are several points)."""
+    rnd = lambda v: None if v is None else round(v)  # noqa: E731
+    out, current = ["tract,pop,pct65,pov150,unins,noveh,svi"], None
+    for geoid, d in tracts:
+        county, tract = geoid[:5], geoid[5:]
+        if county != current:
+            out.append("@" + county)
+            current = county
+        out.append(",".join(_fmt(v) for v in (tract, d.get("E_TOTPOP"), rnd(d.get("EP_AGE65")), rnd(d.get("EP_POV150")),
+                                               rnd(d.get("EP_UNINSUR")), rnd(d.get("EP_NOVEH")), d.get("RPL_THEMES"))))
+    return "\n".join(out)
 
 
 def _methodology(snap):

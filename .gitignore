@@ -7,3 +7,4 @@ logs/
 instance/
 .pytest_cache/
 uploads/
+data/

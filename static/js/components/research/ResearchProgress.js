@@ -60,6 +60,8 @@ export function ResearchProgress({ stage, flagged, model, geo, done, live }) {
         <p><strong>${stage >= 4 || done ? fmt.int((flagged || []).length) : '—'}</strong><span>areas flagged for review</span></p>
       </div>
     </div>
+    ${!done && live?.id === 'queue' && html`<p class="rp-queue" role="status"><strong>${live.following ? 'Sharing an analysis already running' : live.position ? `#${live.position + 1} in the public line` : 'You’re next'}</strong>
+      <span>SubQ runs one national analysis at a time${live.cooldown ? ` · next one starts in ${live.cooldown}s` : ''}. You can keep this tab open; your answer will appear here and on the map.</span></p>`}
     <ol class="rp-stages">
       ${RESEARCH_STAGES.map((s, i) => {
         const state = done || i < stage ? 'done' : i === stage ? 'active' : 'todo';
@@ -69,7 +71,7 @@ export function ResearchProgress({ stage, flagged, model, geo, done, live }) {
         </li>`;
       })}
     </ol>
-    ${live?.context && html`<${ContextMeter} ctx=${live.context} running=${!done} elapsed=${live.elapsed} firstToken=${live.first_token} streamed=${live.tokens} />`}
+    ${live?.context && html`<${ContextMeter} ctx=${live.context} running=${!done} elapsed=${live.elapsed} firstToken=${live.first_token} streamed=${live.tokens} reasoningChunks=${live.reasoning_chunks} waiting=${live.waiting} queue=${live.id === 'queue' || live.following ? live : null} />`}
     ${live ? html`<p class="rp-note">Live request: the whole national package goes to SubQ Savant in one context — no retrieval, no sampling. Large contexts take a minute or more.</p>`
       : html`<p class="rp-note">Simulated research sequence for demonstration. No AI request is made in this preview.</p>`}
   </div>`;

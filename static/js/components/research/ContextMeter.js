@@ -10,7 +10,17 @@ const COLORS = { counties: 'var(--teal-400)', hospitals: 'var(--ivory-100)', hea
 const tok = v => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}K` : fmt.int(v));
 const dur = s => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`);
 
-export function ContextMeter({ ctx, running, elapsed, firstToken, streamed, cached }) {
+// Savant streams one empty reasoning chunk per step; measured ≈4.8 reasoning tokens per chunk.
+const TOKENS_PER_REASONING_CHUNK = 4.8;
+
+function queueText(q) {
+  if (q.following) return `Someone asked this same question moments ago · sharing their analysis · ${dur(q.elapsed || 0)}`;
+  const ahead = q.position ? `${q.position} ${q.position === 1 ? 'analysis' : 'analyses'} ahead of you` : 'You’re next';
+  const cool = q.cooldown ? ` · next start in ${dur(q.cooldown)}` : '';
+  return `In the public line · ${ahead}${cool} · waiting ${dur(q.elapsed || 0)}`;
+}
+
+export function ContextMeter({ ctx, running, elapsed, firstToken, streamed, reasoningChunks, cached, queue, waiting }) {
   if (!ctx) return null;
   const measured = !!ctx.prompt_tokens;
   const total = measured ? ctx.prompt_tokens : ctx.est_tokens;
@@ -34,8 +44,12 @@ export function ContextMeter({ ctx, running, elapsed, firstToken, streamed, cach
         <strong>${fmt.int(s.rows)}</strong> ${s.label.toLowerCase()}<small>≈ ${tok(s.est_tokens)} tokens</small></li>`)}
     </ul>
     <p class="ctxm-foot">${running
-      ? (firstToken ? `Savant is writing its answer · ${dur(elapsed || 0)}${streamed ? ` · ~${fmt.int(streamed)} tokens so far` : ''}`
-        : `Savant is reading the full package · ${dur(elapsed || 0)} elapsed`)
+      ? (queue ? queueText(queue)
+        : waiting ? `SubQ is at capacity · retrying in ${dur(waiting)}`
+        : firstToken ? `Savant is writing its answer · ${dur(elapsed || 0)}${streamed ? ` · ~${fmt.int(streamed)} tokens so far` : ''}`
+        : reasoningChunks
+          ? `Savant is reasoning over ${tok(total)} tokens · ≈ ${tok(reasoningChunks * TOKENS_PER_REASONING_CHUNK)} reasoning tokens · ${dur(elapsed || 0)}`
+          : `Savant is reading the full package · ${dur(elapsed || 0)} elapsed`)
       : [measured && ctx.latency_s != null && `Answered in ${dur(ctx.latency_s)}`,
          ctx.reasoning_tokens && `${fmt.int(ctx.reasoning_tokens)} reasoning tokens`,
          ctx.completion_tokens && `${fmt.int(ctx.completion_tokens)} output tokens`,

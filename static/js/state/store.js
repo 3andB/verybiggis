@@ -31,6 +31,7 @@ export const app = createStore({
   comparePick: false,      // waiting for user to pick a 2nd community
   highlights: [],          // fips highlighted by research findings
   highlightLabel: null,
+  highlightQuestion: null, // the question whose answer is on the map
   panelOpen: true,
   panelTab: 'ask',         // 'ask' | 'profile'
   sidebarCollapsed: false,
