@@ -535,3 +535,6 @@
 .tb-next{color:var(--muted)}
 .tb-next b{color:#f2b045;font-variant-numeric:tabular-nums}
 .tb-next-title{color:var(--text,#e8eef6)}
+/* Frame-driven bars: no CSS animation, just a GPU transform updated every frame */
+.cd-bar.is-live{animation:none;transform:scaleX(0);will-change:transform}
+@media (prefers-reduced-motion:reduce){.cd-bar.is-live{transform:scaleX(1)!important;opacity:.5}}

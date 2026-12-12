@@ -124,7 +124,7 @@ export function TitleBar({ topicName }) {
         ${story?.playing && story.show ? html`<span class="tb-sub tb-next">Next analysis in <b>${dur(showRemaining(story).left)}</b>${story.next ? html` · <span class="tb-next-title">${story.next.title}</span>` : ''}</span>`
           : story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
       </div>
-      ${story?.playing && story.show && html`<${AnalysisCountdown} story=${story} />`}
+      ${story?.playing && story.show && html`<${AnalysisCountdown} />`}
       <div class="tb-nav" role="group" aria-label="Step through SubQ analyses">
         <button class="icon-btn" aria-label="Older analysis" title="Older analysis" onClick=${olderAnalysis}><${Icon} name="chevL" size=${18} /></button>
         <button class="icon-btn" aria-label=${story?.playing ? 'Pause the replay' : 'Play the replay'} onClick=${playPause}><${Icon} name=${story?.playing ? 'pause' : 'play'} size=${16} /></button>
@@ -151,10 +151,9 @@ export function nextLabel(story) {
 export function Countdown({ story, slim }) {
   const sc = story.scenes[story.i];
   const left = Math.max(0, Math.ceil(((story.at || Date.now()) + sc.duration - Date.now()) / 1000));
-  const delay = story.at ? Math.min(0, story.at - Date.now()) : 0; // re-mounts pick up where the bar was
   return html`<div class=${`countdown ${slim ? 'is-slim' : ''}`} aria-hidden=${slim ? 'true' : undefined}>
     ${!slim && html`<span class="cd-label">${nextLabel(story)} · <b>${left}s</b></span>`}
-    <i class="cd-track"><i class="cd-bar" key=${`${story.resp.id}-${story.i}`} style=${`animation-duration:${sc.duration}ms;animation-delay:${delay}ms`}></i></i>
+    <i class="cd-track"><${SmoothBar} frac=${sceneFrac} /></i>
   </div>`;
 }
 
@@ -165,13 +164,38 @@ export function showRemaining(story) {
   const elapsed = Math.min(total, before + (story.at ? Date.now() - story.at : 0));
   return { total, elapsed, left: Math.max(0, (total - elapsed) / 1000) };
 }
-export function AnalysisCountdown({ story }) {
-  const { total, elapsed } = showRemaining(story);
+export function AnalysisCountdown() {
   return html`<div class="countdown is-slim is-analysis" aria-hidden="true">
-    <i class="cd-track"><i class="cd-bar" key=${`a-${jobOfResp(story.resp)}`} style=${`animation-duration:${total}ms;animation-delay:${-elapsed}ms`}></i></i>
+    <i class="cd-track"><${SmoothBar} frac=${analysisFrac} /></i>
   </div>`;
 }
-const jobOfResp = r => r?.job_id ?? r?.id;
+
+// Both bars are drawn every animation frame straight from the show's clock (scene start + durations),
+// so they move smoothly and can never drift from the real scene timers.
+const sceneFrac = () => {
+  const st = app.get().story;
+  if (!st?.at) return 0;
+  return (Date.now() - st.at) / st.scenes[st.i].duration;
+};
+const analysisFrac = () => {
+  const st = app.get().story;
+  if (!st) return 0;
+  const { total, elapsed } = showRemaining(st);
+  return elapsed / total;
+};
+function SmoothBar({ frac }) {
+  const el = useRef();
+  useEffect(() => {
+    let raf;
+    const frame = () => {
+      if (el.current) el.current.style.transform = `scaleX(${Math.max(0, Math.min(1, frac()))})`;
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [frac]);
+  return html`<i class="cd-bar is-live" ref=${el}></i>`;
+}
 
 const PHASE_NAMES = { queue: 'Waiting for its slot', sending: 'Sending the package', reading: 'Reading every county', reasoning: 'Reasoning',
   writing: 'Writing the answer', validating: 'Checking findings', waiting: 'Waiting for capacity' };
