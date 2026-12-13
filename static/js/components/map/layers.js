@@ -92,7 +92,7 @@ export function makePulse({ geo, model, fips }) {
   // Radar rings on every county of a small finding, or on the 8 most-populous counties of a large one.
   const all = feats.map(f => model.byFips.get(f.id)).filter(Boolean);
   const pts = few ? all : [...all].sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 8);
-  const names = feats.length <= 6 ? pts.map(c => ({ position: [c.lon, c.lat], text: `${c.name}${/county|parish|borough|city|census area|municipio/i.test(c.name) ? '' : ' County'}, ${c.st}`, offset: [0, -30] })) : [];
+  const names = [];   // county names are drawn by highlightLabels (whether or not the pulse is on)
   const fill = { data: feats, filled: true, stroked: false, getFillColor: [255, 190, 80, 255], parameters: ON_TOP };
   const line = { data: feats, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: feats.length > 40 ? 1.2 : 2.4,
     getLineColor: [255, 214, 130, 255], parameters: ON_TOP };
@@ -118,6 +118,16 @@ export function makePulse({ geo, model, fips }) {
 }
 
 const outlineCache = new Map();
+// Names of the counties a finding is about: every county when there are up to 12, else the 8 most populous.
+export function countyName(c) { return `${c.name}${/county|parish|borough|city|census area|municipio|municipality/i.test(c.name) ? '' : ' County'}, ${c.st}`; }
+export function highlightLabels({ model, fips }) {
+  const cs = fips.map(f => model.byFips.get(f)).filter(Boolean);
+  if (!cs.length) return null;
+  const pick = cs.length <= 12 ? cs : [...cs].sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 8);
+  return labelLayer({ id: 'finding-labels', size: pick.length > 6 ? 12.5 : 14, color: [255, 228, 175, 255],
+    items: pick.map(c => ({ position: [c.lon, c.lat, 3000], text: countyName(c), offset: [0, -18] })) });
+}
+
 export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, id = 'outline' }) {
   const key = fips.filter(Boolean).join(',');
   let data = outlineCache.get(id);

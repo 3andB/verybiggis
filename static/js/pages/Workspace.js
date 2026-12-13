@@ -6,7 +6,7 @@ import { stopStory, playShow, mapApi, selectCommunity, clearHighlights, fitFips,
 import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
-import { countyLayer, outlineLayer, heatLayer, facilityLayer, labelLayer, placeLabels, energyLayer, envLayer, makePulse, TECH_COLORS, RADAR } from '../components/map/layers.js';
+import { countyLayer, outlineLayer, heatLayer, facilityLayer, labelLayer, placeLabels, highlightLabels, energyLayer, envLayer, makePulse, TECH_COLORS, RADAR } from '../components/map/layers.js';
 import { NavControls, LayerPanel, MapKey, CompassRose, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
@@ -80,6 +80,7 @@ export function Workspace() {
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
     if (s.layers.labels) out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
+    if (s.highlights.length) { const hl = highlightLabels({ model, fips: s.highlights }); if (hl) out.push(hl); }
     const labels = [];
     if (selectedC) labels.push({ position: [selectedC.lon, selectedC.lat, 4000], text: `${selectedC.name}, ${selectedC.st}`, offset: [0, -26] });
     const cc = s.compareWith && model.byFips.get(s.compareWith);
