@@ -55,7 +55,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     getElevation: f => {
       const c = model.byFips.get(f.id); if (!c) return 0;
       const t = normalized(model, c, metric, year);
-      return (1500 + Math.min(t, 0.92) ** 1.25 * 175000) * (hl && !hl.has(f.id) ? 0.2 : 1);   // capped: outliers don't hide neighbours
+      return (800 + Math.min(t, 0.92) ** 1.1 * 65000) * (hl && !hl.has(f.id) ? 0.2 : 1);   // gentle relief, capped: outliers don't hide neighbours
     },
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
@@ -200,7 +200,7 @@ export function energyLayer({ plants, zoom }) {
   const r = Math.max(2100, 12500 / Math.max(1, zoom - 2.5));   // a little thicker so the spikes read as plants
   return new deck.ColumnLayer({
     id: 'energy-plants', data: plants, pickable: true, diskResolution: 10, radius: r, extruded: true,
-    getPosition: d => d.p, getElevation: d => 6000 + Math.sqrt(Math.min(d.mw, 3000)) * 5200,   // capped: giants don't tower over everything
+    getPosition: d => d.p, getElevation: d => 4000 + Math.sqrt(Math.min(d.mw, 3000)) * 2800,   // capped: giants don't tower over everything
     getFillColor: d => [...(TECH_COLORS[d.t] || TECH_COLORS.other), d.s === 'planned' ? 70 : 240],
     material: { ambient: 0.7, diffuse: 0.6, shininess: 60 }, updateTriggers: { radius: zoom },
   });

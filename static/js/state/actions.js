@@ -40,8 +40,8 @@ export function fitFips(fips, opts) {
 // Centre on what is selected: a county, else the highlighted counties, else the whole country.
 export function recenterOnSelection() {
   const s = app.get();
-  if (s.selected) fitFips([s.selected], { maxZoom: 7.4, pitch: 48 });
-  else if (s.highlights.length) fitFips(s.highlights, s.highlights.length === 1 ? { maxZoom: 7.5, pitch: 45 } : { maxZoom: 6.8, pitch: 45 });
+  if (s.selected) fitFips([s.selected], { maxZoom: 7.4, pitch: 38 });
+  else if (s.highlights.length) fitFips(s.highlights, s.highlights.length === 1 ? { maxZoom: 7.5, pitch: 38 } : { maxZoom: 6.8, pitch: 38 });
   else mapApi.current?.home(900);
 }
 
@@ -132,7 +132,7 @@ function clearTimers() { clearTimeout(sceneTimer); clearInterval(yearTimer); cle
 
 // Every scene gets its own camera angle, and the camera keeps drifting slowly while the scene is on screen,
 // so the map always moves between findings, even when two findings cover the same counties.
-const ANGLES = [[-18, 52], [10, 44], [-6, 58], [18, 48], [-12, 55], [4, 42]];
+const ANGLES = [[-14, 38], [8, 32], [-6, 42], [14, 35], [-10, 40], [4, 30]];
 const MOVE_MS = 1800;
 function drift(i, duration) {
   const map = mapApi.current?.map;
@@ -141,7 +141,7 @@ function drift(i, duration) {
     if (!app.get().story?.playing) return;
     const dir = i % 2 ? -1 : 1;
     const b = Math.max(-28, Math.min(28, map.getBearing() + dir * 9));
-    map.easeTo({ bearing: b, zoom: map.getZoom() + 0.22, pitch: Math.min(62, map.getPitch() + 4),
+    map.easeTo({ bearing: b, zoom: map.getZoom() + 0.22, pitch: Math.min(45, map.getPitch() + 2),
       duration: duration - MOVE_MS - 200, easing: t => t, essential: true });
   }, MOVE_MS + 100);
 }
@@ -281,7 +281,7 @@ export function showStandout(resp, st) {
     highlightNote: { fact: st.fact, why: st.why }, metric: st.metric, bivar: null, year: resp.year,
     layers: { ...app.get().layers, choropleth: true, terrain: false } });
   const where = st.fips?.length ? st.fips : (offshoreFocus([], `${st.title} ${st.fact}`) || []);
-  fitFips(where, { maxZoom: where.length === 1 ? 7.5 : 6.8, pitch: 45 });
+  fitFips(where, { maxZoom: where.length === 1 ? 7.5 : 6.8, pitch: 38 });
 }
 
 export function clearHighlights() { stopStory(); pauseFactTour(); app.set({ highlights: [], highlightLabel: null, highlightQuestion: null, highlightNote: null, bivar: null, storyTopics: [], mapAnalysis: null }); }
@@ -294,7 +294,7 @@ export function selectCommunity(fips, { fly = true } = {}) {
     return;
   }
   app.set({ selected: fips, level: s.level === 'national' ? 'county' : s.level });
-  if (fly) fitFips([fips], { maxZoom: 7.4, pitch: 48 });
+  if (fly) fitFips([fips], { maxZoom: 7.4, pitch: 38 });
 }
 
 export function compareCommunities(a, b) {

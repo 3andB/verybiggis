@@ -9,7 +9,7 @@ export const MAX_BEARING = 30;
 export const US_BOUNDS = [[-124.8, 24.4], [-66.9, 49.4]];
 
 export const VIEWS = {
-  national: { center: [-97.5, 38.6], zoom: 3.55, pitch: 52, bearing: -14 },
+  national: { center: [-97.5, 38.6], zoom: 3.55, pitch: 40, bearing: -14 },
   hero: { center: [-96.5, 37.4], zoom: 3.6, pitch: 52, bearing: -12 },
   flat: { center: [-97.5, 38.6], zoom: 3.5, pitch: 0, bearing: 0 },
 };
@@ -87,7 +87,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
         st.current.raf = requestAnimationFrame(loop);
       },
       flyTo: (opts) => map.flyTo({ essential: true, duration: 1800, curve: 1.5, ...opts }),
-      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: overlayPadding(map), maxZoom: 9, duration: 1700, pitch: 45, essential: true, ...opts }),
+      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: overlayPadding(map), maxZoom: 9, duration: 1700, pitch: 38, essential: true, ...opts }),
       zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
       resetNorth: () => map.easeTo({ bearing: 0, pitch: 0, duration: 700 }),
       setPitch: p => map.easeTo({ pitch: p, duration: 800 }),
