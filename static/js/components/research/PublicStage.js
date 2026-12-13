@@ -8,6 +8,7 @@ import { app, useApp, toast, openModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
 import { showFindings, playStory, pauseStory, resumeStory, stepStory, gotoScene, stopStory, fetchPublicResult, miniOf,
   olderAnalysis, newerAnalysis, playShow } from '../../state/actions.js';
+import { SHOT, SHOT_SCENE } from '../../state/shot.js';
 export { fetchPublicResult };
 import { Icon } from '../ui/Icon.js';
 
@@ -47,7 +48,7 @@ function usePublicStatus() {
               app.set({ pendingPlay: null });
               const first = !localStorage.getItem(SEEN_STORY);
               localStorage.setItem(SEEN_STORY, '1');
-              fetchPublicResult(pick).then(r => { if (!app.get().story) playStory(r, { auto: first, show: true }); }).catch(() => {});
+              fetchPublicResult(pick).then(r => { if (!app.get().story) playStory(r, { auto: first && !SHOT, show: true, start: SHOT ? Math.min(SHOT_SCENE, 99) : 0 }); }).catch(() => {});
             }
           } else if (top && top !== seen.current) {
             const own = JSON.parse(localStorage.getItem(OWN_JOB_KEY) || 'null');

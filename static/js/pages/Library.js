@@ -11,22 +11,7 @@ import { fetchPublicResult } from '../state/actions.js';
 import { topicById } from '../data/topics.js';
 import { api } from '../services/http.js';
 import { fmt } from '../lib/util.js';
-
-const tok = n => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0));
-const mins = s => (s >= 60 ? `${Math.round(s / 60)} min` : `${s}s`);
-
-// All pages of /public/results (newest first).
-async function loadAll() {
-  const out = [];
-  let before = null;
-  for (let guard = 0; guard < 40; guard++) {
-    const d = await api(`/public/results?limit=50${before ? `&before=${before}` : ''}`);
-    out.push(...(d.items || []));
-    if (!d.next_before) break;
-    before = d.next_before;
-  }
-  return out;
-}
+import { loadAllResults, tok, mins } from '../services/results.js';
 
 function LibraryItem({ item, geo }) {
   const ref = useRef();
@@ -72,7 +57,7 @@ export function Library() {
   const [err, setErr] = useState(false);
   const [topic, setTopic] = useState('all');
   const [q, setQ] = useState('');
-  useEffect(() => { loadAll().then(setItems).catch(() => setErr(true)); }, []);
+  useEffect(() => { loadAllResults().then(setItems).catch(() => setErr(true)); }, []);
   const topics = useMemo(() => ['all', ...new Set((items || []).flatMap(x => x.topics || []))], [items]);
   const needle = q.trim().toLowerCase();
   const shown = (items || []).filter(x => (topic === 'all' || (x.topics || []).includes(topic))

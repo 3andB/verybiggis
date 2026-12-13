@@ -123,7 +123,15 @@ export function countyName(c) { return `${c.name}${/county|parish|borough|city|c
 export function highlightLabels({ model, fips }) {
   const cs = fips.map(f => model.byFips.get(f)).filter(Boolean);
   if (!cs.length) return null;
-  const pick = cs.length <= 12 ? cs : [...cs].sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 8);
+  // Largest counties first; skip any whose centre is too close to a label already placed (clusters stay legible).
+  const lons = cs.map(c => c.lon), lats = cs.map(c => c.lat);
+  const span = Math.hypot(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats));
+  const minGap = Math.max(0.35, span / 9);
+  const pick = [];
+  for (const c of [...cs].sort((a, b) => (b.pop || 0) - (a.pop || 0))) {
+    if (pick.length >= (cs.length <= 12 ? 12 : 8)) break;
+    if (pick.every(p => Math.hypot(p.lon - c.lon, (p.lat - c.lat) * 1.3) > minGap)) pick.push(c);
+  }
   return labelLayer({ id: 'finding-labels', size: pick.length > 6 ? 12.5 : 14, color: [255, 228, 175, 255],
     items: pick.map(c => ({ position: [c.lon, c.lat, 3000], text: countyName(c), offset: [0, -18] })) });
 }

@@ -3,6 +3,7 @@ import { app, toast, openModal } from './store.js';
 import { boundsOf } from '../lib/geo.js';
 import { buildStory, resultTopics, topicOfMetric } from './story.js';
 import { api } from '../services/http.js';
+import { SHOT, markShotReady } from './shot.js';
 
 export const mapApi = { current: null, model: null, geo: null };
 
@@ -136,7 +137,7 @@ const ANGLES = [[-14, 38], [8, 32], [-6, 42], [14, 35], [-10, 40], [4, 30]];
 const MOVE_MS = 1800;
 function drift(i, duration) {
   const map = mapApi.current?.map;
-  if (!map || duration < MOVE_MS + 1500) return;
+  if (SHOT || !map || duration < MOVE_MS + 1500) return;
   driftTimer = setTimeout(() => {
     if (!app.get().story?.playing) return;
     const dir = i % 2 ? -1 : 1;
@@ -172,10 +173,24 @@ function runScene(i) {
   clearTimers();
   const st = app.get().story;
   if (!st) return;
+  if (SHOT && !st.scenes[i]) i = st.scenes.length - 1;
   const sc = st.scenes[i];
   if (!sc) return;
   app.set({ story: { ...st, i, at: Date.now() } });
   applyScene(st.resp, sc, i);
+  if (SHOT) {   // capture tool: hold this scene still, then signal once the camera and reveal have finished
+    app.set({ story: { ...app.get().story, playing: false } });
+    const settle = () => {   // the story can start before the map exists: re-frame once it does
+      if (!mapApi.current?.map) return setTimeout(settle, 300);
+      clearTimers(); applyScene(st.resp, sc, i);
+      // Whole-country thumbnails: frame the lower 48 tightly (Alaska/Hawaii shrink them otherwise).
+      if (SHOT === 'map' && (sc.camera === 'us' || !sc.fips?.length) && !offshoreFocus(sc.fips?.length ? sc.fips : st.resp.flagged, ''))
+        mapApi.current.map.fitBounds([[-124.8, 24.4], [-66.9, 49.4]], { padding: { top: 20, bottom: 20, left: 20, right: 20 }, pitch: 18, bearing: 0, duration: 0 });
+      setTimeout(() => markShotReady(mapApi.current?.map), MOVE_MS + (sc.reveal ? 4200 : 1800));
+    };
+    setTimeout(settle, 600);
+    return;
+  }
   if (st.playing && i < st.scenes.length - 1) sceneTimer = setTimeout(() => runScene(i + 1), sc.duration);
   else if (st.playing && st.show) sceneTimer = setTimeout(nextShowAnalysis, sc.duration);
   else if (i === st.scenes.length - 1) app.set({ story: { ...app.get().story, playing: false } });

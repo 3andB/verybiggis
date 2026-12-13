@@ -603,3 +603,10 @@
 .saved-item:hover{box-shadow:0 16px 40px rgba(0,0,0,.4)}
 /* Thin scrollbars wherever a panel scrolls */
 .map-key,.mk-body,.layer-panel,.county-card,.ws-right-stack,.panel-body{scrollbar-width:thin;scrollbar-color:rgba(245,240,230,.2) transparent}
+
+/* Screenshot mode (scripts/shots.py): ?shot=map hides all chrome; ?shot=ui keeps the title bar and map key */
+.is-shot .toast, .is-shot .intro-card, .is-shot .ws-panel, .is-shot .ws-side, .is-shot .mobile-sheet,
+.is-shot .ws-right-tools, .is-shot .boot { display: none !important; }
+.shot-map .titlebar, .shot-map .ws-topbar, .shot-map .ws-right-stack, .shot-map .ws-left-stack, .shot-map .ws-bottom { display: none !important; }
+.shot-ui .ws-right-stack, .shot-ui .ws-left-stack, .shot-ui .ws-bottom { display: none !important; }
+.is-shot .ws { grid-template-columns: minmax(0,1fr) !important; transition: none !important; }

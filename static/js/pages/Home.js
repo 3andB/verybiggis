@@ -1,17 +1,18 @@
-// Public homepage: cinematic hero, editorial geographic stories, how it works.
-import { html, useState, useMemo, useCallback, useEffect, useRef } from '../lib/preact.js';
+// Public homepage: a real screenshot of the live map, the study library, a worked SubQ Savant analysis,
+// and what a 4-million-token context window makes possible.
+import { html, useState, useMemo, useEffect, useRef } from '../lib/preact.js';
 import { useServices } from '../state/services.js';
-import { app } from '../state/store.js';
+import { app, openModal } from '../state/store.js';
 import { go } from '../state/router.js';
 import { TopNav, Footer } from '../components/ui/chrome.js';
 import { Icon, PoweredBy } from '../components/ui/Icon.js';
-import { HeroMap } from '../components/map/HeroMap.js';
 import { MiniMap, rampColor } from '../components/charts/charts.js';
-import { TOPICS, METRICS } from '../data/topics.js';
-import { normalized } from '../data/model.js';
+import { SECTION_COLORS } from '../components/research/SubQShowcase.js';
 import { classify } from '../data/research.js';
-import { runScenario, PRESETS } from '../data/careScenario.js';
+import { topicById } from '../data/topics.js';
 import { api } from '../services/http.js';
+import { loadAllResults, tok, mins, shotUrl, playLink } from '../services/results.js';
+import { fmt } from '../lib/util.js';
 
 export const SUGGESTIONS = [
   'Where does America need more healthcare?',
@@ -27,214 +28,322 @@ export function askFromAnywhere(q) {
   go(topic && topic !== 'explore' ? `explore-${topic}` : 'explore');
 }
 
-const ROTATING = [
-  'Where does America need more healthcare?',
-  'Which towns are aging fastest?',
-  'Where is rent outrunning wages?',
-  'Which counties are farthest from an ER?',
-  'Where would $1 billion change the most lives?',
-  'Where do kids have the fewest supports?',
+// The worked example and the three "needs the whole picture" studies (job ids).
+const FEATURED = 286;
+const DEEP = [
+  { id: 284, kicker: 'Inside the averages', text: 'Finds census tracts that are highly vulnerable and far from care inside counties that look fine on paper: 84,120 tracts checked against 23,000 facilities.' },
+  { id: 285, kicker: 'What if', text: 'Removes every small hospital in a shortage county, then counts who loses their only emergency department: a counterfactual over every hospital in America.' },
+  { id: 286, kicker: 'Positive deviants', text: 'Compares all 3,144 counties with their look-alikes to find the places beating the odds, then asks what they share across four topics.' },
 ];
-const reducedMotion = () => typeof matchMedia !== 'undefined' && (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduced');
+const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const play = id => { app.set({ pendingPlay: id, story: null }); go('explore'); };
 
-function useTypewriter(lines, active) {
-  const [text, setText] = useState(lines[0]);
+function useInView(ref, margin = '0px') {
+  const [seen, setSeen] = useState(false);
   useEffect(() => {
-    if (!active || reducedMotion()) { setText(lines[0]); return; }
-    let i = 0, j = 0, dir = 1, t;
-    const step = () => {
-      const line = lines[i];
-      j += dir;
-      setText(line.slice(0, Math.max(0, j)) || '\u200b');
-      if (dir === 1 && j >= line.length) { dir = -1; t = setTimeout(step, 2200); return; }
-      if (dir === -1 && j <= 0) { dir = 1; i = (i + 1) % lines.length; t = setTimeout(step, 300); return; }
-      t = setTimeout(step, dir === 1 ? 42 : 18);
-    };
-    t = setTimeout(step, 1600);
-    return () => clearTimeout(t);
-  }, [active]);
-  return text;
+    if (!ref.current || seen) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: margin });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [ref.current]);
+  return seen;
 }
 
-export function AskField({ size = 'lg', placeholder, animated }) {
+function CountUp({ to, ms = 1600, format = v => v.toLocaleString('en-US') }) {
+  const ref = useRef();
+  const seen = useInView(ref);
+  const [v, setV] = useState(reducedMotion() ? to : 0);
+  useEffect(() => {
+    if (!seen || reducedMotion()) { if (reducedMotion()) setV(to); return; }
+    let raf; const t0 = performance.now();
+    const tick = now => { const p = Math.min(1, (now - t0) / ms); setV(to * (1 - (1 - p) ** 3)); if (p < 1) raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to, seen]);
+  return html`<span ref=${ref}>${format(v)}</span>`;
+}
+
+export function AskField({ size = 'lg', placeholder }) {
   const [q, setQ] = useState('');
-  const [focus, setFocus] = useState(false);
-  const typed = useTypewriter(ROTATING, animated && !focus && !q);
-  const ph = placeholder || (animated && !focus ? typed : 'What would you like to understand about America?');
-  return html`<form class=${`ask-field is-${size}`} role="search" onSubmit=${e => { e.preventDefault(); askFromAnywhere(q || (animated ? typed.trim() : '') || SUGGESTIONS[0]); }}>
-    <${Icon} name="search" size=${22} />
-    <label class="sr-only" for="hero-ask">Ask verybiggis: what would you like to understand about America?</label>
-    <input id="hero-ask" type="text" value=${q} placeholder=${ph} autocomplete="off" onFocus=${() => setFocus(true)} onBlur=${() => setFocus(false)} onInput=${e => setQ(e.currentTarget.value)} />
-    <button type="submit" class="ask-go" aria-label="Ask verybiggis"><${Icon} name="send" size=${20} /></button>
+  return html`<form class=${`ask-field is-${size}`} role="search" onSubmit=${e => { e.preventDefault(); askFromAnywhere(q || SUGGESTIONS[0]); }}>
+    <${Icon} name="search" size=${20} />
+    <label class="sr-only" for="hero-ask">Ask verybiggis a question about America</label>
+    <input id="hero-ask" type="text" value=${q} placeholder=${placeholder || 'Or ask your own question about America…'} autocomplete="off" onInput=${e => setQ(e.currentTarget.value)} />
+    <button type="submit" class="ask-go" aria-label="Ask verybiggis"><${Icon} name="send" size=${18} /></button>
   </form>`;
 }
 
-function CountUp({ to, ms = 1600 }) {
-  const [v, setV] = useState(reducedMotion() ? to : 0);
-  useEffect(() => {
-    if (reducedMotion()) return;
-    let raf; const t0 = performance.now();
-    const tick = now => { const p = Math.min(1, (now - t0) / ms); setV(Math.round(to * (1 - (1 - p) ** 3))); if (p < 1) raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [to]);
-  return html`<span>${v.toLocaleString('en-US')}</span>`;
+// ---------------------------------------------------------------- live SubQ pill
+function LivePill({ status }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, []);
+  if (!status) return html`<span class="h-live is-idle"><i></i>Connecting to SubQ Savant…</span>`;
+  const now = status.now?.[0];
+  if (now) {
+    const el = Math.round((now.elapsed || 0) + (Date.now() - (status.receivedAt || Date.now())) / 1000);
+    return html`<a class="h-live is-on" href="#explore" title="Watch it live"><i></i><b>SubQ Savant is reading ${tok(status.package?.est_tokens)} tokens right now</b>
+      <span>${now.question}</span><em>${Math.floor(el / 60)}:${String(el % 60).padStart(2, '0')}</em></a>`;
+  }
+  const last = status.latest?.[0];
+  const ago = last?.finished ? Math.max(1, Math.round((Date.now() - new Date(last.finished)) / 60000)) : null;
+  return html`<a class="h-live is-idle" href=${last ? playLink(last.id) : '#explore'}><i></i><b>SubQ Savant is ready</b>
+    ${last && html`<span>Latest: ${last.title || last.question}${ago ? ` · ${ago < 60 ? `${ago} min` : ago < 1440 ? `${Math.round(ago / 60)} h` : `${Math.round(ago / 1440)} d`} ago` : ''}</span>`}</a>`;
 }
 
-const MARQUEE = [
-  'Where does America need more healthcare?', 'Which communities are being left behind?', 'Where is child care hardest to find?',
-  'Which coastal towns face storms with the least cushion?', 'Where is rent outrunning wages?', 'How will aging reshape rural America?',
-  'Where could public investment make the greatest difference?', 'Which counties are farthest from emergency care?', 'Where is job growth reaching small towns?',
-  'Which students lack broadband at home?',
-];
+// ---------------------------------------------------------------- study card
+function StudyCard({ item, geo, size }) {
+  const [broken, setBroken] = useState(false);
+  const [flagged, setFlagged] = useState(null);
+  useEffect(() => { if (broken && !flagged) api(`/public/results/${item.id}`).then(r => setFlagged(r.flagged || []), () => setFlagged([])); }, [broken]);
+  const set = useMemo(() => new Set(flagged || []), [flagged]);
+  const colorFor = f => (set.has(f) ? '#f2b045' : rampColor('tide', 0.12, 0.9));
+  return html`<a class=${`h-study ${size === 'lg' ? 'is-lg' : ''}`} href=${playLink(item.id)} onClick=${e => { e.preventDefault(); play(item.id); }}
+      aria-label=${`Play “${item.title || item.question}” on the live map`}>
+    <div class="h-study-img">
+      ${!broken ? html`<img src=${shotUrl(item.id)} alt="" loading="lazy" decoding="async" onError=${() => setBroken(true)} />`
+        : flagged ? html`<${MiniMap} geo=${geo} colorFor=${colorFor} height=${200} label=${`Map of ${item.title}`} />` : html`<div class="h-study-wait"></div>`}
+      <span class="h-study-play"><${Icon} name="play" size=${18} /> Play on the map</span>
+    </div>
+    <div class="h-study-body">
+      <div class="h-tags">${(item.topics || []).slice(0, 4).map(t => html`<span class=${`h-tag t-${t}`}>${topicById(t)?.name || t}</span>`)}</div>
+      <h3>${item.title || item.question}</h3>
+      <p class="h-study-q">${item.question}</p>
+      <p class="h-study-meta"><span>${tok(item.prompt_tokens)} tokens read</span><span>${mins(item.latency_s)}</span><span>${item.standouts} stand-out facts</span></p>
+    </div>
+  </a>`;
+}
 
-function Marquee() {
-  const row = [...MARQUEE, ...MARQUEE];
-  return html`<section class="marquee" aria-label="Questions people explore">
-    <div class="marquee-track">
-      ${row.map((q, i) => html`<button class="mq-item" tabindex=${i >= MARQUEE.length ? -1 : 0} aria-hidden=${i >= MARQUEE.length ? 'true' : undefined} onClick=${() => askFromAnywhere(q)}><i aria-hidden="true"></i>${q}</button>`)}
+function Studies({ items, geo }) {
+  const [topic, setTopic] = useState('all');
+  const [more, setMore] = useState(false);
+  const strong = (items || []).filter(x => (x.standouts || 0) >= 3);
+  const topics = useMemo(() => ['all', ...['healthcare', 'economy', 'housing', 'energy', 'environment', 'education', 'resilience', 'investment'].filter(t => strong.some(x => (x.topics || []).includes(t)))], [items]);
+  const shown = strong.filter(x => topic === 'all' || (x.topics || []).includes(topic));
+  const limit = more ? shown.length : 12;
+  return html`<section class="h-section h-studies" id="studies" aria-labelledby="studies-title">
+    <div class="wrap">
+      <header class="h-head">
+        <p class="h-eyebrow">The study library</p>
+        <h2 id="studies-title">${strong.length || '…'} national studies. Each one read the whole country at once.</h2>
+        <p class="h-lead">Pick a study and the live map opens on it: SubQ’s findings play one by one, the map flies to each place, and the show carries on from there.</p>
+      </header>
+      <div class="h-filter" role="group" aria-label="Filter studies by topic">
+        ${topics.map(t => html`<button class=${`h-chip ${topic === t ? 'is-on' : ''}`} aria-pressed=${topic === t} onClick=${() => { setTopic(t); setMore(false); }}>${t === 'all' ? 'All topics' : topicById(t)?.name || t}</button>`)}
+      </div>
+      ${!items ? html`<div class="h-grid">${[0, 1, 2, 3, 4, 5].map(() => html`<div class="h-study is-skel"><div class="h-study-img"></div><div class="h-study-body"><h3> </h3></div></div>`)}</div>`
+        : html`<div class="h-grid">${shown.slice(0, limit).map((x, i) => html`<${StudyCard} key=${x.id} item=${x} geo=${geo} size=${i === 0 && topic === 'all' ? 'lg' : ''} />`)}</div>`}
+      <div class="h-row-actions">
+        ${shown.length > limit && html`<button class="btn btn-ghost" onClick=${() => setMore(true)}>Show all ${shown.length} studies</button>`}
+        <a class="text-link" href="#library">Every analysis, including visitors’ questions <${Icon} name="arrowR" size=${16} /></a>
+      </div>
     </div>
   </section>`;
 }
 
+// ---------------------------------------------------------------- worked example
+function Example({ id }) {
+  const [r, setR] = useState(null);
+  const ref = useRef();
+  const seen = useInView(ref, '300px');
+  useEffect(() => { if (seen && !r) api(`/public/results/${id}`).then(setR, () => {}); }, [seen]);
+  const c = r?.context || {};
+  const sections = (c.sections || []).filter(s => s.est_tokens);
+  const sum = sections.reduce((a, s) => a + s.est_tokens, 0) || 1;
+  return html`<section class="h-section h-example" ref=${ref} aria-labelledby="ex-title">
+    <div class="wrap">
+      <header class="h-head">
+        <p class="h-eyebrow">Inside one SubQ Savant analysis</p>
+        <h2 id="ex-title">One question. ${c.prompt_tokens ? tok(c.prompt_tokens) : '3.82M'} tokens. One pass.</h2>
+        <p class="h-lead">This is a real run, unedited. The question went to SubQ Savant with the entire national package: no search step, no chunks picked in advance.</p>
+      </header>
+      ${!r ? html`<div class="h-ex-card is-skel"></div>` : html`<div class="h-ex-card">
+        <div class="h-ex-q"><span class="h-ex-label">The question</span><p>“${r.question}”</p></div>
+        <div class="h-ex-pkg">
+          <span class="h-ex-label">What SubQ read <em>${fmt.int(c.rows)} rows · ${(c.chars / 1e6).toFixed(1)}M characters</em></span>
+          <div class="h-pkg-bar" role="img" aria-label=${`Context package: ${tok(sum)} tokens across ${sections.length} tables`}>
+            ${sections.map(s => html`<i style=${`flex:${s.est_tokens};background:${SECTION_COLORS[s.key] || '#888'}`} title=${`${s.label}: ${fmt.int(s.rows)} rows, ${tok(s.est_tokens)} tokens`}></i>`)}
+          </div>
+          <ul class="h-pkg-legend">${sections.map(s => html`<li><span style=${`background:${SECTION_COLORS[s.key] || '#888'}`}></span>${s.label} <b>${fmt.int(s.rows)}</b></li>`)}</ul>
+        </div>
+        <dl class="h-ex-stats">
+          <div><dt>Tokens read</dt><dd><${CountUp} to=${c.prompt_tokens || 0} format=${v => tok(v)} /></dd></div>
+          <div><dt>Reasoning tokens</dt><dd><${CountUp} to=${c.reasoning_tokens || 0} format=${v => tok(v)} /></dd></div>
+          <div><dt>Answer tokens</dt><dd><${CountUp} to=${c.completion_tokens || 0} format=${v => tok(v)} /></dd></div>
+          <div><dt>Start to finish</dt><dd>${mins(Math.round(c.latency_s || 0))}</dd></div>
+        </dl>
+        <div class="h-ex-answer">
+          <span class="h-ex-label">SubQ’s answer · ${c.model || 'subq-savant'}</span>
+          <h3>${r.title}</h3>
+          <p>${r.summary}</p>
+        </div>
+        <ol class="h-ex-facts">${(r.standouts || []).slice(0, 5).map((s, i) => html`<li><span>${i + 1}</span><div><b>${s.title}</b><p>${s.fact}</p></div></li>`)}</ol>
+        <div class="h-ex-actions">
+          <button class="btn btn-primary btn-lg" onClick=${() => play(id)}><${Icon} name="play" size=${18} /><span>Replay it on the map</span></button>
+          <button class="btn btn-ghost btn-lg" onClick=${() => { go('explore'); setTimeout(() => openModal('subq', { tab: 'past', id }), 400); }}><span>Full SubQ report</span></button>
+        </div>
+      </div>`}
+    </div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- the context window
+function Window({ pkg }) {
+  const ref = useRef();
+  const seen = useInView(ref, '-80px');
+  const win = pkg?.window || 4e6;
+  const total = pkg?.est_tokens || 3818653;
+  const sections = (pkg?.sections || []).filter(s => s.est_tokens);
+  const small = 128000;
+  const counties = sections.find(s => s.key === 'counties')?.est_tokens || 642899;
+  return html`<section class=${`h-section h-window ${seen ? 'is-in' : ''}`} ref=${ref} aria-labelledby="win-title">
+    <div class="wrap">
+      <header class="h-head">
+        <p class="h-eyebrow">The 4-million-token window</p>
+        <h2 id="win-title">The whole country fits in one prompt.</h2>
+        <p class="h-lead">Every question carries the same national package: every county, every census tract, every hospital, health center, nursing home, power plant and Superfund site, about ${(pkg?.chars / 1e6 || 6.8).toFixed(1)} million characters. SubQ Savant reads all of it, every time.</p>
+      </header>
+      <div class="h-win">
+        <div class="h-win-row">
+          <span class="h-win-name">SubQ Savant · ${tok(win)} tokens</span>
+          <div class="h-win-track">
+            ${sections.map((s, i) => html`<i style=${`width:${(s.est_tokens / win) * 100}%;background:${SECTION_COLORS[s.key] || '#888'};transition-delay:${i * 0.12}s`} title=${`${s.label}: ${tok(s.est_tokens)}`}></i>`)}
+          </div>
+          <span class="h-win-val">${Math.round((total / win) * 100)}% full · ${tok(total)}</span>
+        </div>
+        <div class="h-win-row is-small">
+          <span class="h-win-name">A typical 128K window</span>
+          <div class="h-win-track"><i style=${`width:${(small / win) * 100}%;background:#6b7a90`}></i></div>
+          <span class="h-win-val">${((small / total) * 100).toFixed(1)}% of the package</span>
+        </div>
+        <ul class="h-pkg-legend is-wide">${sections.map(s => html`<li><span style=${`background:${SECTION_COLORS[s.key] || '#888'}`}></span>${s.label} <b>${tok(s.est_tokens)}</b></li>`)}</ul>
+      </div>
+      <div class="h-facts3">
+        <p><strong><${CountUp} to=${pkg?.rows || 143192} /></strong><span>rows of real public data in every prompt</span></p>
+        <p><strong>${Math.round(total / small)}×</strong><span>more than a 128K window holds. The county table alone (${tok(counties)} tokens) would not fit.</span></p>
+        <p><strong>~${fmt.int(Math.round((pkg?.chars || 6.8e6) / 3000 / 100) * 100)}</strong><span>printed pages of tables, read in one pass, for every single question</span></p>
+      </div>
+    </div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- whole picture vs snippets
+function WholePicture({ byId }) {
+  const blocks = Array.from({ length: 48 });
+  const picked = new Set([5, 17, 30, 41]);
+  return html`<section class="h-section h-whole" aria-labelledby="whole-title">
+    <div class="wrap">
+      <header class="h-head">
+        <p class="h-eyebrow">Whole picture, not snippets</p>
+        <h2 id="whole-title">Retrieval guesses what matters first. SubQ doesn’t have to.</h2>
+        <p class="h-lead">A retrieval system fetches a handful of chunks it thinks are relevant, so it can only find the patterns it already knew to look for. SubQ holds everything at once, which is what these studies need.</p>
+      </header>
+      <div class="h-whole-grid">
+        <figure class="h-blocks">
+          <figcaption>Retrieval: ${picked.size} chunks</figcaption>
+          <div class="h-blk-grid">${blocks.map((_, i) => html`<i class=${picked.has(i) ? 'is-pick' : ''}></i>`)}</div>
+        </figure>
+        <figure class="h-blocks is-all">
+          <figcaption>SubQ Savant: all of it</figcaption>
+          <div class="h-blk-grid">${blocks.map((_, i) => html`<i style=${`animation-delay:${(i % 12) * 0.05 + Math.floor(i / 12) * 0.1}s`}></i>`)}</div>
+        </figure>
+      </div>
+      <div class="h-deep">
+        ${DEEP.map(d => { const it = byId.get(d.id); return html`<a class="h-deep-card" href=${playLink(d.id)} onClick=${e => { e.preventDefault(); play(d.id); }}>
+          <span class="h-eyebrow">${d.kicker}</span>
+          <h3>${it?.title || 'Loading…'}</h3>
+          <p>${d.text}</p>
+          <span class="text-link">Play this study <${Icon} name="arrowR" size=${15} /></span>
+        </a>`; })}
+      </div>
+    </div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- stand-out facts ribbon
+function FactsRibbon() {
+  const [facts, setFacts] = useState([]);
+  useEffect(() => { api('/public/facts').then(d => setFacts((d.standouts || []).filter(f => f.analysis?.id).slice(0, 24)), () => {}); }, []);
+  if (!facts.length) return null;
+  const row = [...facts, ...facts];
+  return html`<section class="h-ribbon" aria-label="Stand-out facts found by SubQ">
+    <p class="h-ribbon-label"><${Icon} name="star" size=${14} /> Stand-out facts SubQ found</p>
+    <div class="h-ribbon-track" style=${`animation-duration:${facts.length * 6}s`}>
+      ${row.map((f, i) => html`<a class="h-fact" href=${playLink(f.analysis.id)} tabindex=${i >= facts.length ? -1 : 0} aria-hidden=${i >= facts.length ? 'true' : undefined}
+          onClick=${e => { e.preventDefault(); play(f.analysis.id); }}><b>${f.title}</b><span>${f.fact}</span></a>`)}
+    </div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- page
 export function Home() {
   const { geo } = useServices();
-  const model = geo.model;
-  const [pkg, setPkg] = useState(null);
-  useEffect(() => { api('/public/status').then(d => setPkg(d.package), () => {}); }, []);
+  const [status, setStatus] = useState(null);
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = () => api('/public/status').then(d => { if (alive) setStatus({ ...d, receivedAt: Date.now() }); }, () => {});
+    poll(); const t = setInterval(poll, 10000);
+    loadAllResults({ fresh: true }).then(x => alive && setItems(x), () => alive && setItems([]));
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  const pkg = status?.package;
+  const byId = useMemo(() => new Map((items || []).map(x => [x.id, x])), [items]);
+  const totalTokens = (items || []).reduce((a, x) => a + (x.prompt_tokens || 0), 0);
   const counties = pkg?.sections?.find(x => x.key === 'counties')?.rows || 3144;
-  const nReal = Object.values(METRICS).filter(m => m.real).length;
-  const nData = pkg?.datasets?.length || 14;
-  const tokens = pkg?.est_tokens;
-  return html`<div class="home">
+  const [heroOk, setHeroOk] = useState(true);
+  return html`<div class="home h-home">
     <${TopNav} overlay />
     <main id="main" tabindex="-1">
-      <section class="hero" aria-labelledby="hero-title">
-        <${HeroMap} geo=${geo.geo} model=${model} />
-        <div class="hero-shade" aria-hidden="true"></div>
-        <div class="hero-content wrap">
+      <section class="h-hero" aria-labelledby="hero-title">
+        <div class="h-hero-img" aria-hidden="true">
+          ${heroOk && html`<img src="/static/shots/hero.webp" alt="" fetchpriority="high" onError=${() => setHeroOk(false)} />`}
+        </div>
+        <div class="h-hero-shade" aria-hidden="true"></div>
+        <div class="h-hero-content wrap">
           <div class="rise"><${PoweredBy} variant="glass" /></div>
           <h1 id="hero-title" class="rise">See America <em>Differently.</em></h1>
-          <p class="hero-sub rise" style="animation-delay:.12s">Discover the challenges facing our communities, understand the connections that shape our lives, and explore where meaningful change is possible.</p>
-          <div class="rise" style="animation-delay:.24s"><${AskField} animated /></div>
-          <div class="hero-suggest rise" style="animation-delay:.32s" aria-label="Suggested questions">
-            ${SUGGESTIONS.map(s => html`<button type="button" class="chip" onClick=${() => askFromAnywhere(s)}>${s}</button>`)}
+          <p class="h-hero-sub rise" style="animation-delay:.1s">A live national map where SubQ Savant reads the entire public record of American communities, ${tok(pkg?.est_tokens || 3818653)} tokens of GeoAmCan data in a single pass, and shows you what it finds.</p>
+          <div class="h-hero-cta rise" style="animation-delay:.2s">
+            <a class="h-go" href="#explore"><span class="h-go-dot" aria-hidden="true"></span><span>Go to the live map</span><${Icon} name="arrowR" size=${22} /></a>
+            <a class="btn btn-ghost btn-lg" href="#studies" onClick=${e => { e.preventDefault(); document.getElementById('studies')?.scrollIntoView({ behavior: 'smooth' }); }}><span>Browse ${items ? (items.filter(x => (x.standouts || 0) >= 3).length) : ''} studies</span></a>
           </div>
-          <div class="hero-actions rise" style="animation-delay:.4s">
-            <a class="btn btn-primary btn-lg" href="#explore"><span>Explore America</span><${Icon} name="arrowR" size=${18} /></a>
-            <a class="btn btn-ghost btn-lg" href="#how"><span>See How It Works</span></a>
-          </div>
+          <div class="rise" style="animation-delay:.3s"><${LivePill} status=${status} /></div>
+          <div class="h-hero-ask rise" style="animation-delay:.38s"><${AskField} size="md" /></div>
         </div>
-        <div class="hero-stats rise" style="animation-delay:.5s" aria-label="What this demonstration holds in view">
-          <p><strong><${CountUp} to=${counties} /></strong><span>counties, every one</span></p>
-          <p><strong><${CountUp} to=${nReal} ms=${1200} /></strong><span>real indicators</span></p>
-          <p><strong><${CountUp} to=${nData} ms=${1200} /></strong><span>public datasets</span></p>
-          <p><strong>${tokens ? `${(tokens / 1e6).toFixed(2)}M` : '~3M'}</strong><span>tokens in one SubQ context</span></p>
-        </div>
-        <p class="hero-note"><span class="scan-dot"></span> Pulses mark the counties with the biggest healthcare access gaps · GeoAmCan data</p>
+        <dl class="h-hero-stats rise" style="animation-delay:.45s" aria-label="What every question carries">
+          <div><dt>counties</dt><dd><${CountUp} to=${counties} /></dd></div>
+          <div><dt>census tracts</dt><dd><${CountUp} to=${pkg?.sections?.find(x => x.key === 'tracts')?.rows || 84120} /></dd></div>
+          <div><dt>rows per question</dt><dd><${CountUp} to=${pkg?.rows || 143192} /></dd></div>
+          <div><dt>public datasets</dt><dd><${CountUp} to=${pkg?.datasets?.length || 22} ms=${900} /></dd></div>
+          <div><dt>tokens in one prompt</dt><dd><${CountUp} to=${pkg?.est_tokens || 3818653} format=${v => tok(v)} /></dd></div>
+        </dl>
       </section>
-      <${Marquee} />
 
-      <section class="tagline-band" aria-label="About verybiggis">
+      <${FactsRibbon} />
+      <${Studies} items=${items} geo=${geo.geo} />
+      <${Example} id=${FEATURED} />
+      <${Window} pkg=${pkg} />
+      <${WholePicture} byId=${byId} />
+
+      <section class="h-section h-sources" aria-labelledby="src-title">
         <div class="wrap">
-          <p class="big-gis" aria-label="very big GIS"><span>very</span><span>big</span><span class="gis">GIS.</span></p>
-          <div class="tagline-cols">
-            <p class="tagline">See what’s missing. <em>Imagine what’s possible.</em></p>
-            <div>
-              <p class="tagline-sub">GIS means geographic information system. verybiggis makes it very big: the public record of American life — people, places, services, opportunity — read all at once, so anyone can ask a plain-English question and watch the answer land on the map.</p>
-              <${PoweredBy} variant="paper" />
-            </div>
-          </div>
+          <header class="h-head">
+            <p class="h-eyebrow">The data</p>
+            <h2 id="src-title">${pkg?.datasets?.length || 22} public datasets, joined county by county by GeoAmCan.</h2>
+          </header>
+          <ul class="h-src">${(pkg?.datasets || []).map(d => html`<li>${typeof d === 'string' ? d : d.name}</li>`)}</ul>
+          <div class="h-src-foot"><${PoweredBy} variant="glass" /><span>Every number in a SubQ answer traces back to one of these sources, with its vintage shown in the report.</span></div>
         </div>
       </section>
 
-      <section class="stories" id="stories" aria-label="Geographic stories">
-        ${TOPICS.filter(t => t.kicker).map((t, i) => html`<${Story} topic=${t} geo=${geo.geo} model=${model} flip=${i % 2 === 1} />`)}
-      </section>
-
-      <${CareFeature} geo=${geo.geo} model=${model} />
-      <${HowTeaser} />
-      <section class="audiences">
+      <section class="h-final">
         <div class="wrap">
-          <h2>Open it and start with a real question.</h2>
-          <ul class="aud-list">
-            ${[['A journalist', 'tracing why a rural hospital closed'], ['A teacher', 'showing students how opportunity varies by place'], ['A nonprofit director', 'deciding where a new program should open'], ['A healthcare researcher', 'mapping distance to care for older adults'], ['A mayor', 'making the case for public investment'], ['A curious citizen', 'understanding their own community']].map(([who, what]) => html`<li><strong>${who}</strong> ${what}</li>`)}
-          </ul>
-          <a class="btn btn-primary btn-lg" href="#explore"><span>Start exploring</span><${Icon} name="arrowR" size=${18} /></a>
+          <p class="h-eyebrow">So far</p>
+          <p class="h-final-num"><strong>${items ? items.length : '…'}</strong> analyses · <strong>${tok(totalTokens)}</strong> tokens read by SubQ Savant</p>
+          <a class="h-go" href="#explore"><span class="h-go-dot" aria-hidden="true"></span><span>Go to the live map</span><${Icon} name="arrowR" size=${22} /></a>
         </div>
       </section>
     </main>
     <${Footer} />
   </div>`;
-}
-
-function Story({ topic, geo, model, flip }) {
-  const metric = topic.storyMetric;
-  const def = METRICS[metric];
-  const src = def?.real ? 'GeoAmCan data' : 'illustrative · real data coming';
-  const paperRamp = def?.ramp === 'ember' ? 'paperEmber' : 'paperTide';
-  const colorFor = useCallback(fips => { const c = model.byFips.get(fips); return c ? rampColor(paperRamp, normalized(model, c, metric, 2024)) : '#e8e0cf'; }, [model, metric]);
-  if (!def) return null;
-  return html`<article class=${`story ${flip ? 'is-flip' : ''}`} aria-labelledby=${'story-' + topic.id}>
-    <div class="wrap story-grid">
-      <div class="story-text">
-        <p class="story-kicker"><${Icon} name=${topic.icon} size=${18} /> ${topic.kicker}</p>
-        <h2 id=${'story-' + topic.id}>${topic.headline}</h2>
-        <p class="story-body">${topic.body}</p>
-        <div class="story-asks">
-          ${topic.questions.map(q => html`<button type="button" class="ask-link" onClick=${() => askFromAnywhere(q)}><span>${q}</span><${Icon} name="arrowR" size=${16} /></button>`)}
-        </div>
-        <a class="story-explore" href=${'#explore-' + topic.id}>Explore ${topic.name.toLowerCase()} on the map <${Icon} name="arrowUpR" size=${16} /></a>
-      </div>
-      <figure class="story-map">
-        <${MiniMap} geo=${geo} colorFor=${colorFor} paper label=${`${def.label} by county, ${src}`} height=${420} />
-        <figcaption>
-          <span class="story-legend" style=${`background:linear-gradient(90deg,${[0, 0.25, 0.5, 0.75, 1].map(t => rampColor(paperRamp, t)).join(',')})`}></span>
-          <span>${def.label} by county · lower to higher · ${src}</span>
-        </figcaption>
-      </figure>
-    </div>
-  </article>`;
-}
-
-function CareFeature({ geo, model }) {
-  const scenario = useMemo(() => runScenario(model, { budget: 1e9, categories: ['primary', 'nursing', 'behavioral', 'rural'], mult: PRESETS[0].mult }), [model]);
-  const set = useMemo(() => new Set(scenario.sites.map(s => s.fips)), [scenario]);
-  const colorFor = useCallback(fips => {
-    if (set.has(fips)) return '#f2b045';
-    const c = model.byFips.get(fips); if (!c) return '#0c1829';
-    return rampColor('tide', normalized(model, c, 'shortage', 2024) * 0.55, 0.9);
-  }, [set]);
-  return html`<section class="care-feature" aria-labelledby="care-title">
-    <div class="wrap care-grid">
-      <div>
-        <p class="eyebrow-line">Flagship demonstration</p>
-        <h2 id="care-title">If America had $1 billion to improve healthcare access, where could it make the greatest difference?</h2>
-        <p class="lead">Weigh aging, poverty, distance, rural need and the facilities that already exist. Choose primary care, skilled nursing, behavioral health or rural hubs, and watch the map redraw where a hypothetical investment would go.</p>
-        <a class="btn btn-warm btn-lg" href="#care"><span>Open Where America Needs Care</span><${Icon} name="arrowR" size=${18} /></a>
-        <p class="care-note">A hypothetical scenario on GeoAmCan county data, with every assumption shown.</p>
-      </div>
-      <figure class="care-preview">
-        <${MiniMap} geo=${geo} colorFor=${colorFor} label="Counties selected in a hypothetical $1 billion scenario" height=${380} />
-        <figcaption><i class="dot-warm"></i> ${scenario.sites.length} hypothetical sites across ${scenario.counties} counties, balanced priorities</figcaption>
-      </figure>
-    </div>
-  </section>`;
-}
-
-function HowTeaser() {
-  const steps = [
-    { icon: 'database', title: 'Comprehensive public data', text: 'GeoAmCan organizes billions of geographic records — people, places, facilities, roads, investment — onto one consistent map of America.' },
-    { icon: 'layers', title: 'The whole picture, at once', text: 'Instead of retrieving a few snippets, SubQ Savant’s long-context reasoning holds every county and every relevant dataset in view together.' },
-    { icon: 'target', title: 'Findings you can see and check', text: 'Answers arrive as map layers, comparisons and evidence, with the datasets, vintages and limitations shown alongside.' },
-  ];
-  return html`<section class="how-teaser" aria-labelledby="how-title">
-    <div class="wrap">
-      <h2 id="how-title">How verybiggis thinks about a question</h2>
-      <ol class="how-steps">
-        ${steps.map(s => html`<li><span class="how-icon"><${Icon} name=${s.icon} size=${24} /></span><h3>${s.title}</h3><p>${s.text}</p></li>`)}
-      </ol>
-      <a class="text-link" href="#how">See how long-context analysis changes the answer <${Icon} name="arrowR" size=${16} /></a>
-    </div>
-  </section>`;
 }

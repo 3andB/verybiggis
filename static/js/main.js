@@ -5,6 +5,7 @@ import { createSubQ } from './services/subq.js';
 import { app } from './state/store.js';
 import { startRouter } from './state/router.js';
 import { App } from './App.js';
+import './state/shot.js';
 
 const status = document.getElementById('boot-status');
 const setStatus = t => { if (status) status.textContent = t; };

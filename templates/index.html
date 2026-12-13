@@ -4,8 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>verybiggis</title>
-<meta name="description" content="verybiggis — very big GIS. See what's missing. Imagine what's possible. Powered by GeoAmCan and SubQ.">
+<meta name="description" content="verybiggis: a live national map where SubQ Savant reads 3.8 million tokens of GeoAmCan public data in one pass and maps what it finds. Powered by GeoAmCan and SubQ.">
 <meta name="theme-color" content="#08111f">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="verybiggis">
+<meta property="og:title" content="verybiggis: SubQ Savant reads all of America at once">
+<meta property="og:description" content="A live national map. Every question sends 3.8 million tokens of GeoAmCan public data to SubQ Savant in one pass: every county, census tract, hospital and power plant.">
+<meta property="og:url" content="https://verybiggis.com/">
+<meta property="og:image" content="https://verybiggis.com/static/shots/hero-og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="image" href="/static/shots/hero.webp" fetchpriority="high">
 <!-- Fetch the app's core modules and the county shapes in parallel with the mapping libraries -->
 <link rel="modulepreload" href="{{ url_for('static', filename='js/main.js') }}">
 <link rel="modulepreload" href="{{ url_for('static', filename='js/App.js') }}">

@@ -9,6 +9,8 @@ const TOPICS = ['healthcare', 'education', 'housing', 'economy', 'resilience', '
 export function parseHash(hash = location.hash) {
   const raw = hash.replace(/^#/, '');
   if (!raw) return { route: 'home', arg: null };
+  const play = raw.match(/^play-(\d+)$/);   // shareable link to one analysis: #play-286 → the map, playing it
+  if (play) { app.set({ pendingPlay: +play[1], story: null }); history.replaceState(null, '', location.search + '#explore'); return { route: 'explore', arg: null }; }
   if (REDIRECTS[raw]) { history.replaceState(null, '', '#' + REDIRECTS[raw]); return { route: REDIRECTS[raw], arg: null }; }
   const [head, ...rest] = raw.split('-');
   if (head === 'explore') {

@@ -1,0 +1,10 @@
+[Unit]
+Description=verybiggis: capture map screenshots for the homepage (headless Chromium)
+After=network-online.target mybiggis.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/mybiggis
+ExecStart=/opt/vbg-shots/venv/bin/python -I /opt/mybiggis/scripts/shots.py
+Nice=10
+TimeoutStartSec=3000

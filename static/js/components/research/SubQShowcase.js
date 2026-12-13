@@ -11,7 +11,7 @@ import { Icon } from '../ui/Icon.js';
 import { fmt } from '../../lib/util.js';
 
 const PHASES = ['sending', 'reading', 'reasoning', 'writing', 'validating'];
-export const SECTION_COLORS = { counties: '#f2b045', relationships: '#e07a3a', hospitals: '#5fdcd3', health_centers: '#3aa6a0', nursing_homes: '#8fb7e8', tracts: '#9b7bd6' };
+export const SECTION_COLORS = { counties: '#f2b045', relationships: '#e07a3a', hospitals: '#5fdcd3', health_centers: '#3aa6a0', nursing_homes: '#8fb7e8', power_plants: '#7fd36b', contaminated_sites: '#e8607a', tracts: '#9b7bd6' };
 const NOVEL_TOKENS = 120000; // a ~90,000-word novel
 const PAGE_TOKENS = 600;
 const when = iso => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
