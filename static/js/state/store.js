@@ -64,7 +64,7 @@ export const app = createStore({
 
 export function useApp(selector = s => s) {
   const [val, setVal] = useState(() => selector(app.get()));
-  useEffect(() => app.subscribe(s => setVal(selector(s))), []);
+  useEffect(() => app.subscribe(s => { const next = selector(s); setVal(prev => (Object.is(prev, next) ? prev : next)); }), []);
   return val;
 }
 

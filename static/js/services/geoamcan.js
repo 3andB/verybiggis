@@ -19,12 +19,15 @@ import { STATES } from '../data/geography.js';
 class DemoGeoAmCan {
   constructor() { this.geo = null; this.model = null; }
   async init(onProgress) {
+    // Start the live-data requests now so they download alongside the county shapes, not after them.
+    const live = CONFIG.realData ? Promise.all([api('/geo/health-layers'), api('/geo/facilities').catch(() => null)]) : null;
+    live?.catch(() => {});
     const topo = await fetchWithProgress(CONFIG.dataUrl, onProgress);
     this.geo = buildGeography(topo);
     this.model = buildModel(this.geo.counties);
-    if (CONFIG.realData) {
+    if (live) {
       try {
-        const [layers, facilities] = await Promise.all([api('/geo/health-layers'), api('/geo/facilities').catch(() => null)]);
+        const [layers, facilities] = await live;
         applyRealData(this.model, layers, facilities);
       } catch (err) {
         console.warn('Real healthcare layers unavailable; showing illustrative data.', err); // eslint-disable-line no-console

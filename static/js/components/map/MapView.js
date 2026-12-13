@@ -56,7 +56,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
       return;
     }
     const overlay = new deck.MapboxOverlay({
-      interleaved: false, layers, effects: lighting(), pickingRadius: 4, useDevicePixels: Math.min(window.devicePixelRatio || 1, 2),
+      interleaved: false, layers, effects: lighting(), pickingRadius: 4, useDevicePixels: Math.min(window.devicePixelRatio || 1, window.matchMedia('(max-width: 900px)').matches ? 1.5 : 2),
       onClick: info => st.current.onClick?.(info),
       getTooltip: info => st.current.getTooltip?.(info) || null,
     });
@@ -81,7 +81,7 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
         let last = 0;
         const loop = now => {
           if (!st.current.pulse) return;
-          if (now - last > 33) { last = now; draw(now); }
+          if (now - last > 33 && !document.hidden) { last = now; draw(now); }
           st.current.raf = requestAnimationFrame(loop);
         };
         st.current.raf = requestAnimationFrame(loop);
@@ -102,9 +102,10 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
     }
     map.on('load', () => { st.current.loaded = true; if (fitUS) api.home(0); applyBoundaries(map, st.current.boundaries ?? true); applyTerrain(map, st.current.terrain); onReady?.(api); });
     map.on('zoomend', () => { if (st.current.terrain) applyTerrain(map, true); });
-    const ro = new ResizeObserver(() => map.resize());
+    let roRaf = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(roRaf); roRaf = requestAnimationFrame(() => map.resize()); });
     ro.observe(el.current);
-    return () => { cancelAnimationFrame(st.current.raf); ro.disconnect(); map.remove(); st.current = {}; };
+    return () => { cancelAnimationFrame(st.current.raf); cancelAnimationFrame(roRaf); ro.disconnect(); map.remove(); st.current = {}; };
   }, [geo]);
 
   useEffect(() => { st.current.base = layers; st.current.draw?.(); }, [layers]);

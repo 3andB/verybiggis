@@ -16,6 +16,16 @@ export function sortedValues(model, metric, year) {
 }
 // Colour by rank (quantiles): every shade of the ramp covers the same number of counties, so the national map
 // shows real contrast instead of one colour with a few bright outliers. Column heights stay proportional to the value.
+// fips → rank (0-1) for a layer and year, built once: repaints become a Map lookup per county.
+export function rankMap(model, metric, year) {
+  const key = `_r_${metric}_${year}`;
+  if (!model[key]) {
+    const m = new Map();
+    for (const c of model.counties) { const v = value(c, metric, year); if (v != null) m.set(c.fips, rankOf(model, metric, year, v)); }
+    model[key] = m;
+  }
+  return model[key];
+}
 export function rankOf(model, metric, year, v) {
   const arr = sortedValues(model, metric, year);
   let lo = 0, hi = arr.length;
@@ -25,10 +35,10 @@ export function rankOf(model, metric, year, v) {
 }
 export function metricColor(model, metric, year) {
   const r = RAMPS[METRICS[metric].ramp];
+  const ranks = rankMap(model, metric, year);
   return c => {
-    const v = value(c, metric, year);
-    if (v == null) return [44, 53, 68, 255]; // no data for this county (opaque: see-through 3D walls flicker)
-    const t = rankOf(model, metric, year, v);
+    const t = ranks.get(c.fips);
+    if (t == null) return [44, 53, 68, 255]; // no data for this county (opaque: see-through 3D walls flicker)
     const col = ramp(r, t);
     const lift = t > 0.85 ? (t - 0.85) / 0.15 * 0.18 : 0;   // the top of every ramp a little brighter
     return [Math.min(255, col[0] * (1 + lift)), Math.min(255, col[1] * (1 + lift)), Math.min(255, col[2] * (1 + lift)), 255];
@@ -103,9 +113,15 @@ export function makePulse({ geo, model, fips }) {
   };
 }
 
+const outlineCache = new Map();
 export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, id = 'outline' }) {
-  const set = new Set(fips.filter(Boolean));
-  const data = set.size ? geo.countiesFC.features.filter(f => set.has(f.id)) : [];
+  const key = fips.filter(Boolean).join(',');
+  let data = outlineCache.get(id);
+  if (!data || data.key !== key) {   // same array while the same counties are outlined
+    const set = new Set(fips.filter(Boolean));
+    data = Object.assign(set.size ? geo.countiesFC.features.filter(f => set.has(f.id)) : [], { key });
+    outlineCache.set(id, data);
+  }
   return new deck.GeoJsonLayer({
     id, data, stroked: true, filled: false, lineWidthUnits: 'pixels', getLineWidth: width, getLineColor: [...color, 255],
     parameters: { depthTest: false }, updateTriggers: { getLineColor: color },
@@ -114,7 +130,8 @@ export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, i
 
 
 export function heatLayer({ model, year, metric }) {
-  const data = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) }));
+  const key = `_heat_${metric}_${year}`;   // same array while the layer and year are unchanged: no re-aggregation
+  const data = model[key] || (model[key] = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) })));
   return new deck.HeatmapLayer({
     // Drawn last and never depth-tested, so it glows over the 3D columns instead of hiding beneath them; semi-transparent.
     id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 60, intensity: 2.2, threshold: 0.025, opacity: 0.62,
@@ -125,7 +142,8 @@ export function heatLayer({ model, year, metric }) {
 }
 
 export function facilityLayer({ model, types, bbox, radius = 1 }) {
-  let data = model.facilities.filter(f => types.includes(f.type));
+  const fk = `_fac_${types.join(',')}`;
+  let data = model[fk] && model[fk].src === model.facilities ? model[fk].rows : (model[fk] = { src: model.facilities, rows: model.facilities.filter(f => types.includes(f.type)) }).rows;
   if (bbox) data = data.filter(f => f.lon > bbox[0] && f.lon < bbox[2] && f.lat > bbox[1] && f.lat < bbox[3]);
   return new deck.ScatterplotLayer({
     id: 'facilities', data, pickable: true, radiusUnits: 'pixels', getRadius: d => (d.type === 'hospital' ? 3.6 : 2.4) * radius,
@@ -165,6 +183,7 @@ export function valueOf(model, fips, metric, year) { const c = model.byFips.get(
 
 // Map dressing: state names (and major cities when zoomed in), drawn above the columns.
 let stateLabelCache = null;
+const METROS_ALL = METROS.filter(m => m[3] >= 0.2), METROS_BIG = METROS.filter(m => m[3] >= 1);
 export function placeLabels({ geo, zoom }) {
   if (!stateLabelCache) {
     stateLabelCache = geo.statesFC.features.filter(f => STATES[f.id]).map(f => {
@@ -183,13 +202,13 @@ export function placeLabels({ geo, zoom }) {
   })];
   if (zoom >= 4.6) {
     out.push(new deck.TextLayer({
-      id: 'city-labels', data: METROS.filter(m => m[3] >= (zoom > 6 ? 0.2 : 1)), getPosition: m => [m[1], m[2], 230000],
+      id: 'city-labels', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000],
       getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: 'auto', getColor: [252, 236, 200, 215],
       fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: { sdf: true, fontSize: 64, buffer: 6 },
       outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: { depthTest: false }, billboard: true,
       updateTriggers: { getText: zoom },
     }), new deck.ScatterplotLayer({
-      id: 'city-dots', data: METROS.filter(m => m[3] >= (zoom > 6 ? 0.2 : 1)), getPosition: m => [m[1], m[2], 230000], getRadius: 2.6,
+      id: 'city-dots', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000], getRadius: 2.6,
       radiusUnits: 'pixels', getFillColor: [252, 236, 200, 230], parameters: { depthTest: false },
     }));
   }

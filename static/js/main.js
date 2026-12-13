@@ -23,7 +23,7 @@ async function boot() {
     console.error(err);
     return;
   }
-  setStatus('Building the illustrative model…');
+  setStatus('Loading live GeoAmCan data…');
   const services = { geo: geoamcan, subq: createSubQ(geoamcan) };
   startRouter();
   app.set({ ready: true });

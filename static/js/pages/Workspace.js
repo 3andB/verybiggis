@@ -24,11 +24,22 @@ import { fmt, store as persist } from '../lib/util.js';
 const NAV = [...TOPICS.map(t => ({ id: t.id, label: t.name, icon: t.icon, href: t.id === 'explore' ? '#explore' : `#explore-${t.id}` })),
   { id: 'library', label: 'Library', icon: 'bookmark', href: '#library', sep: true }];
 
+// The workspace shell ignores the live-status poll (every 2.5 s): the panels that show it subscribe to it themselves.
+let shellLast = null;
+function shellState(st) {
+  if (shellLast) {
+    let same = true;
+    for (const k in st) if (k !== 'publicStatus' && st[k] !== shellLast[k]) { same = false; break; }
+    if (same) return shellLast;
+  }
+  return (shellLast = st);
+}
+
 export function Workspace() {
   const { geo } = useServices();
   useEffect(() => () => stopStory(), []);   // leaving the map ends the replay; coming back starts the show again
   const model = geo.model;
-  const s = useApp();
+  const s = useApp(shellState);
   // The Explore item in the sidebar also (re)starts the show; on first arrival the public-status poller starts it.
   const mounted = useRef(false);
   useEffect(() => { if (mounted.current && s.topic === 'explore' && !app.get().story?.playing) playShow(); mounted.current = true; }, [s.topic]);
@@ -151,7 +162,7 @@ export function Workspace() {
     <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }} onWheel=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }}>
       <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} terrain=${s.layers.terrain ? (s.layers.choropleth ? 'shade' : '3d') : false} onClick=${onClick} getTooltip=${getTooltip}
         onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else { a.map.jumpTo({ pitch: 0, bearing: 0 }); setTimeout(() => a.map.easeTo({ pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration: 2600, essential: true }), 400); } }}
-        onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4; setCam(c => (c.bearing === m.getBearing() && c.pitch === m.getPitch() && c.zoom === z ? c : { bearing: m.getBearing(), pitch: m.getPitch(), zoom: z })); }} />
+        onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4, b = Math.round(m.getBearing()), p = Math.round(m.getPitch()); setCam(c => (c.bearing === b && c.pitch === p && c.zoom === z ? c : { bearing: b, pitch: p, zoom: z })); }} />
 
       ${CONFIG.research === 'live' && html`<${TitleBar} topicName=${topic.name} />`}
 
