@@ -55,7 +55,8 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     getElevation: f => {
       const c = model.byFips.get(f.id); if (!c) return 0;
       const t = normalized(model, c, metric, year);
-      return (800 + Math.min(t, 0.92) ** 1.1 * 65000) * (hl && !hl.has(f.id) ? 0.2 : 1);   // gentle relief, capped: outliers don't hide neighbours
+      if (hl && !hl.has(f.id)) return 0;   // only the counties a finding is about rise; the rest lie flat
+      return 800 + Math.min(t, 0.92) ** 1.1 * 65000;   // gentle relief, capped: outliers don't hide neighbours
     },
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
