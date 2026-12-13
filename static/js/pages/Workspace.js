@@ -71,7 +71,7 @@ export function Workspace() {
   const layers = useMemo(() => {
     const out = [];
     const fade = s.layers.terrain ? 0.45 : s.layers.heatmap ? 0.45 : 1;
-    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1, highlights: s.highlights, selected: s.selected, compare: s.compareWith, bivar: s.bivar, reveal: s.reveal, fade, shade: s.shadeOpacity, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: false, highlights: s.highlights, selected: s.selected, compare: s.compareWith, bivar: s.bivar, reveal: s.reveal, fade, shade: s.shadeOpacity, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
     if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: cam.zoom < 5 ? 0.8 : 1.4 }));
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
     if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));

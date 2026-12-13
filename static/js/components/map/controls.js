@@ -36,7 +36,6 @@ export function CompassRose({ bearing = 0, pitch = 0, onClick }) {
 
 export const LAYER_DEFS = [
   { id: 'choropleth', label: 'Data shading', icon: 'hex' },
-  { id: 'extrude', label: 'Extruded 3D data', icon: 'cube' },
   { id: 'heatmap', label: 'Population heatmap', icon: 'heat' },
   { id: 'facilities', label: 'Healthcare facilities', icon: 'pin', topics: ['healthcare'] },
   { id: 'plants', label: 'Power plants (EIA)', icon: 'bolt', topics: ['energy'] },
@@ -59,7 +58,7 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
     ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />
       ${l.id === 'choropleth' && layers.choropleth && onShadeOpacity && html`<div class="shade-opacity"><${Slider} id=${inline ? 'shade-op-sheet' : 'shade-op'} label="Data shading opacity" compact
         value=${Math.round(shadeOpacity * 100)} min=${15} max=${100} step=${5} format=${v => `${v}%`} onInput=${v => onShadeOpacity(v / 100)}
-        hint="Lower it to fade the county colours. In 3D the columns stay solid and fade toward the land colour." /></div>`}`)}
+        hint="Lower it to see the base map, borders and points through the county colours." /></div>`}`)}
     <p class="panel-foot">Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
   </div>`;
 }
@@ -107,7 +106,7 @@ export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, h
           <p class="mk-note"><b>${d.label}:</b> ${d.about || ''} ${sense}</p>
           ${rampEl}
           <p class="mk-note muted">Each shade covers about the same number of counties. Grey = no data.</p>
-          ${layers.extrude && html`<p class="mk-note"><b>County column height</b> = the same value: taller = higher.</p>`}`
+`
           : html`<p class="mk-note">County colouring is off (Overlays → Data shading).</p>`}
       </div>
       <div class="mk-sec">
