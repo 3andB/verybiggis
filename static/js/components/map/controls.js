@@ -59,7 +59,7 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
     ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />
       ${l.id === 'choropleth' && layers.choropleth && onShadeOpacity && html`<div class="shade-opacity"><${Slider} id=${inline ? 'shade-op-sheet' : 'shade-op'} label="Data shading opacity" compact
         value=${Math.round(shadeOpacity * 100)} min=${15} max=${100} step=${5} format=${v => `${v}%`} onInput=${v => onShadeOpacity(v / 100)}
-        hint="Lower it to see the base map, borders and points through the county colours." /></div>`}`)}
+        hint="Lower it to fade the county colours. In 3D the columns stay solid and fade toward the land colour." /></div>`}`)}
     <p class="panel-foot">Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
   </div>`;
 }

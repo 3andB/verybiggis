@@ -35,13 +35,18 @@ export function metricColor(model, metric, year) {
   };
 }
 
-export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1, fade = 1 }) {
-  const color = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1, fade = 1, shade = 1 }) {
+  const base = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
+  // "Data shading opacity": flat shading really is see-through; 3D columns stay solid (translucent walls look broken)
+  // and are instead blended toward the land colour, which reads as the same fade.
+  const LAND = [19, 38, 63];
+  const k = extrude ? shade : 1;
+  const color = k >= 1 ? base : c => { const col = base(c); return [LAND[0] + (col[0] - LAND[0]) * k, LAND[1] + (col[1] - LAND[1]) * k, LAND[2] + (col[2] - LAND[2]) * k, col[3]]; };
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
     id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
     autoHighlight: true, highlightColor: extrude ? [255, 236, 205, 255] : [245, 240, 230, 90],
-    opacity: fade,
+    opacity: extrude ? 1 : fade * shade,
     getFillColor: f => {
       const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
       const col = color(c);
@@ -61,7 +66,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
     transitions: T,
-    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal, !!extrude], getElevation: [metric, year, highlights] },
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal, !!extrude, k], getElevation: [metric, year, highlights] },
   });
 }
 
