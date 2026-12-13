@@ -27,11 +27,15 @@ export function baseStyle(geo) {
       { id: 'bg', type: 'background', paint: { 'background-color': '#050c19' } },
       { id: 'grat-minor', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], false], paint: { 'line-color': 'rgba(142,234,227,0.06)', 'line-width': 0.6 } },
       { id: 'grat-major', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], true], paint: { 'line-color': 'rgba(142,234,227,0.13)', 'line-width': 0.8, 'line-dasharray': [3, 3] } },
-      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 18, 6, 44], 'line-blur': ['interpolate', ['linear'], ['zoom'], 2, 16, 6, 36], 'line-opacity': 0.3 } },
+      // Coast glow: two soft stacked lines with round joins (wide miter-joined lines spike at every coastline vertex).
+      { id: 'land-haze', type: 'line', source: 'nation', layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#33c2b9', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 14, 6, 22], 'line-blur': ['interpolate', ['linear'], ['zoom'], 3, 12, 6, 18], 'line-opacity': 0.10 } },
+      { id: 'land-glow', type: 'line', source: 'nation', layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#4fd6cc', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 6, 6, 9.5], 'line-blur': ['interpolate', ['linear'], ['zoom'], 3, 5, 6, 8], 'line-opacity': 0.18 } },
       { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#152a45' } },
       { id: 'county-lines', type: 'line', source: 'counties', minzoom: 4.6, paint: { 'line-color': 'rgba(245,240,230,0.10)', 'line-width': 0.5 } },
       { id: 'state-lines', type: 'line', source: 'states', paint: { 'line-color': 'rgba(245,240,230,0.28)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.6] } },
-      { id: 'coast', type: 'line', source: 'nation', paint: { 'line-color': 'rgba(142,234,227,0.6)', 'line-width': 1 } },
+      { id: 'coast', type: 'line', source: 'nation', layout: { 'line-join': 'round' }, paint: { 'line-color': 'rgba(142,234,227,0.6)', 'line-width': 1 } },
     ],
   };
 }
@@ -170,7 +174,9 @@ function overlayPadding(map) {
   if (top) p.top = Math.max(p.top, top.bottom - box.top + 24);
   if (left && left.height > 80) p.left = Math.max(p.left, left.right - box.left + 24);
   if (right && right.height > 80) p.right = Math.max(p.right, box.right - right.left + 24);
-  if (bottom) p.bottom = Math.max(p.bottom, box.bottom - bottom.top + 20);
+  // The bottom-left key can be tall; it only covers a corner, so it may not push the whole fit upward.
+  if (bottom) p.bottom = Math.max(p.bottom, Math.min(box.bottom - bottom.top + 20, box.height * 0.18));
+  p.left = Math.min(p.left, box.width * 0.34);
   // Never squeeze the open area below a third of the map.
   if (p.left + p.right > box.width * 0.66) { const k = (box.width * 0.66) / (p.left + p.right); p.left *= k; p.right *= k; }
   if (p.top + p.bottom > box.height * 0.6) { const k = (box.height * 0.6) / (p.top + p.bottom); p.top *= k; p.bottom *= k; }

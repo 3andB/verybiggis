@@ -88,11 +88,11 @@ export function Workspace() {
   }, [s.shadeOpacity, s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
 
   const onClick = info => {
-    if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
+    if (info?.layer?.id?.startsWith('counties') && info.object) selectCommunity(info.object.id, { fly: false });
   };
   const getTooltip = ({ object, layer }) => {
     if (!object || !layer) return null;
-    if (layer.id === 'counties') {
+    if (layer.id.startsWith('counties')) {
       const c = model.byFips.get(object.id); if (!c) return null;
       return tooltipHTML(`${c.name}, ${c.st}`, [[METRICS[s.metric].short, formatMetric(s.metric, value(c, s.metric, s.year))], ['Residents', fmt.compact(population(c, s.year))]], `${c.region.name} · ${METRICS[s.metric].real ? 'GeoAmCan data' : 'illustrative'}`);
     }
@@ -161,7 +161,7 @@ export function Workspace() {
 
     <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }} onWheel=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }}>
       <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} terrain=${s.layers.terrain ? (s.layers.choropleth ? 'shade' : '3d') : false} onClick=${onClick} getTooltip=${getTooltip}
-        onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) a.home(0); else { a.map.jumpTo({ zoom: a.map.getZoom() - 1.2, pitch: 0, bearing: 8 }); setTimeout(() => { if (!app.get().story) a.home(3200); }, 350); } }}
+        onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) a.home(0); else { a.map.jumpTo({ zoom: a.map.getZoom() - 1.2, pitch: 0, bearing: 8 }); setTimeout(() => { if (!app.get().story) { a.home(3200); setTimeout(() => { if (!app.get().story) animateReveal(); }, 3300); } }, 350); } }}
         onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4, b = Math.round(m.getBearing()), p = Math.round(m.getPitch()); setCam(c => (c.bearing === b && c.pitch === p && c.zoom === z ? c : { bearing: b, pitch: p, zoom: z })); }} />
 
       ${CONFIG.research === 'live' && html`<${TitleBar} topicName=${topic.name} />`}

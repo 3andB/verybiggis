@@ -6,9 +6,8 @@ import { ramp, clamp } from '../../lib/util.js';
 import { STATES, METROS } from '../../data/geography.js';
 import { bivarColor } from './bivariate.js';
 
-// Columns ease up and settle (ease-out), colours cross-fade.
-const easeOut = t => 1 - (1 - t) ** 3;
-const T = { getFillColor: 650, getElevation: { duration: 1200, easing: easeOut }, getLineColor: 400 };
+// No attribute transitions on counties: deck.gl blends colours per vertex, and when the vertex layout changes
+// mid-transition (3D on/off, new data) colours smear across neighbouring counties. animateReveal animates changes instead.
 
 // Sorted county values of a layer for one year (cached on the model).
 export function sortedValues(model, metric, year) {
@@ -56,7 +55,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
   const color = k >= 1 ? base : c => { const col = base(c); return [LAND[0] + (col[0] - LAND[0]) * k, LAND[1] + (col[1] - LAND[1]) * k, LAND[2] + (col[2] - LAND[2]) * k, col[3]]; };
   const hl = highlights?.length ? new Set(highlights) : null;
   return new deck.GeoJsonLayer({
-    id, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
+    id: `${id}-${extrude ? '3d' : '2d'}`, data: geo.countiesFC, pickable: true, stroked: false, filled: true, extruded: !!extrude, wireframe: false,
     autoHighlight: true, highlightColor: extrude ? [255, 236, 205, 255] : [245, 240, 230, 90],
     opacity: extrude ? 1 : fade * shade,
     getFillColor: f => {
@@ -77,7 +76,6 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     },
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
-    transitions: T,
     updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal, !!extrude, k], getElevation: [metric, year, highlights] },
   });
 }
