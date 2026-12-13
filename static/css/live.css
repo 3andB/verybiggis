@@ -570,3 +570,9 @@
 .mk-sw.is-text{width:auto;font:700 11px/16px var(--font-ui);color:var(--ink)}
 .map-key .bivar-legend{position:static;width:auto;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none}
 @media (max-width:900px){.sheet-scroll .map-key{width:auto;max-height:none}.sheet-scroll .mk-body{overflow:visible}}
+/* Layer bar: during a replay the findings choose the layer */
+.lc-set{flex:none;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font:600 11.5px/1 var(--font-ui);color:var(--amber-300,#f6c873);background:rgba(242,176,69,.1);border:1px solid rgba(242,176,69,.3);margin-right:4px;white-space:nowrap}
+.lc-set::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--amber-400);animation:lcpulse 1.6s ease-in-out infinite}
+@keyframes lcpulse{50%{opacity:.35}}
+.lc-step{align-items:center}
+.lc-step-label{font:600 11px/1 var(--font-ui);color:var(--ink-mute);padding:0 6px 0 8px;white-space:nowrap}

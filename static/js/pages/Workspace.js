@@ -263,17 +263,20 @@ function LayerChips({ topic, metric, bivar }) {
   const choose = m => { pauseStory(); pauseLayers(); app.set({ metric: m, bivar: null }); animateReveal(); };
   const swatch = m => { const r = RAMPS[METRICS[m].ramp]; return r ? `background:linear-gradient(90deg, rgb(${ramp(r, 0.05).join(',')}), rgb(${ramp(r, 0.5).join(',')}), rgb(${ramp(r, 0.95).join(',')}))` : ''; };
   const tour = useApp(st => st.layerTour);
+  const replaying = useApp(st => !!st.story?.playing);   // during a replay the findings choose the layer
   const box = useRef();
   useEffect(() => { box.current?.querySelector('.lc.is-on')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); }, [metric]);
   return html`<div class="layer-chips" ref=${box} role="group" aria-label=${`${topic.name} map layers`}>
     <span class="lc-topic">${topic.name}</span>
-    <span class="lc-step" role="group" aria-label=${`Step through ${topic.name} layers`}>
-      <button class="icon-btn" aria-label="Previous layer" onClick=${() => { pauseStory(); stepLayer(-1, list); }}><${Icon} name="chevL" size=${16} /></button>
-      <button class=${`icon-btn ${tour ? 'is-on' : ''}`} aria-label=${tour ? 'Stop cycling layers' : 'Cycle through layers'} onClick=${() => (tour ? pauseLayers() : playLayers(list))}><${Icon} name=${tour ? 'pause' : 'play'} size=${14} /></button>
-      <button class="icon-btn" aria-label="Next layer" onClick=${() => { pauseStory(); stepLayer(1, list); }}><${Icon} name="chevR" size=${16} /></button>
-    </span>
+    ${replaying ? html`<span class="lc-set" title="Each finding picks the layer that shows it best. Click another layer to take over.">Layer set by this finding</span>`
+      : html`<span class="lc-step" role="group" aria-label=${`Browse ${topic.name} layers`}>
+      <span class="lc-step-label">Browse layers</span>
+      <button class="icon-btn" aria-label="Previous layer" title="Previous layer" onClick=${() => { pauseStory(); stepLayer(-1, list); }}><${Icon} name="chevL" size=${16} /></button>
+      <button class=${`icon-btn ${tour ? 'is-on' : ''}`} aria-label=${tour ? 'Stop playing through layers' : `Play through ${topic.name} layers`} title=${tour ? 'Stop' : `Play through ${topic.name} layers`} onClick=${() => (tour ? pauseLayers() : playLayers(list))}><${Icon} name=${tour ? 'pause' : 'play'} size=${14} /></button>
+      <button class="icon-btn" aria-label="Next layer" title="Next layer" onClick=${() => { pauseStory(); stepLayer(1, list); }}><${Icon} name="chevR" size=${16} /></button>
+    </span>`}
     ${list.map(m => html`<button class=${`lc ${m === metric && !bivar ? 'is-on' : ''}`} aria-pressed=${String(m === metric && !bivar)}
-      title=${METRICS[m].about || METRICS[m].label} onClick=${() => choose(m)}><i style=${swatch(m)}></i>${METRICS[m].short || METRICS[m].label}</button>`)}
+      title=${replaying && !(m === metric && !bivar) ? 'Show this layer instead (pauses the replay)' : METRICS[m].about || METRICS[m].label} onClick=${() => choose(m)}><i style=${swatch(m)}></i>${METRICS[m].short || METRICS[m].label}</button>`)}
     ${all.length > 1 && html`<button class=${`lc lc-compare ${bivar ? 'is-on' : ''}`} aria-expanded=${String(pick)} onClick=${() => setPick(!pick)}>
       <i class="lc-bivar"></i>${bivar ? `${METRICS[bivar.x]?.short} × ${METRICS[bivar.y]?.short}` : 'Compare two'}</button>`}
     ${pick && html`<div class="lc-pop float-panel">

@@ -236,6 +236,7 @@ async function nextShowAnalysis() {
 export function playStory(resp, { auto = false, start = 0, show = false } = {}) {
   if (!resp) return;
   pauseFactTour();
+  pauseLayers();
   app.set({ story: { resp, scenes: buildStory(resp, { show, brief: show && showLoop > 0 }), i: start, playing: true, auto, show, next: show ? peekNextAnalysis(resp) : null } });
   runScene(start);
 }
