@@ -1,0 +1,516 @@
+# VeryBigGIS
+
+## See America Differently.
+
+**What if AI could read the public record of an entire country before answering a single question?**
+
+VeryBigGIS is a geographic intelligence application. A question about American communities goes to SubQ Savant together with one complete, source-cited evidence package: every U.S. county, every census tract, and every hospital, health center, nursing home, power plant and Superfund site. Savant reads all of it in a single context, and its answer comes back as an interactive map that you can replay, inspect and question.
+
+- Live application: **https://verybiggis.com/**
+- Live map and analyses: **https://verybiggis.com/#explore**
+- Study library: **https://verybiggis.com/#studies**
+
+![A SubQ Savant finding replayed on the live map](docs/images/live-map-finding.webp)
+
+Built by 3andB, Inc. for the Subquadratic Contextmaxxing Competition. Data is supplied by the GeoAmCan API (api.geoamcan.com), and long-context analysis by SubQ Savant (`subq-savant-1.4`).
+
+---
+
+## Contents
+
+1. [What VeryBigGIS does](#what-verybiggis-does)
+2. [Why we built it](#why-we-built-it)
+3. [Live demonstration](#live-demonstration)
+4. [How we use SubQ Savant](#how-we-use-subq-savant)
+5. [Why long context matters](#why-long-context-matters)
+6. [Geographic data architecture](#geographic-data-architecture)
+7. [How GeoAmCan supplies the evidence](#how-geoamcan-supplies-the-evidence)
+8. [How geographic context is assembled](#how-geographic-context-is-assembled)
+9. [How a question becomes an interactive map](#how-a-question-becomes-an-interactive-map)
+10. [Example research questions](#example-research-questions)
+11. [Real findings and case studies](#real-findings-and-case-studies)
+12. [Data sources and provenance](#data-sources-and-provenance)
+13. [Architecture](#architecture)
+14. [Installation](#installation)
+15. [Configuration](#configuration)
+16. [Testing](#testing)
+17. [Limitations](#limitations)
+18. [Privacy and security](#privacy-and-security)
+19. [Third-party acknowledgments](#third-party-acknowledgments)
+20. [License](#license)
+
+---
+
+## What VeryBigGIS does
+
+- **Answers national questions about communities.** You ask in plain language, for example "If small hospitals closed in shortage counties, who loses their only emergency department?" or "Where do health-care gaps, job loss and disaster risk stack up?". The application covers eight topics: healthcare, economy, housing, energy, environment, education, community resilience and public investment.
+- **Sends the whole evidence base to Savant.** Each analysis receives the complete package in one prompt. There is no retrieval step, and no pre-selection of which counties or rows the model gets to see.
+- **Turns each answer into a map.** Findings, flagged counties, stand-out facts and cross-topic relationships are validated against the package and drawn as county-level layers, with captions, highlights and a guided replay.
+- **Keeps a public library.** Every analysis is saved and replayable. The map loops through past studies like a show until a visitor takes over.
+- **Shows its work.** Each result records the tables Savant read, the token count SubQ measured, reasoning and answer tokens, run time, the datasets cited and the stated limitations.
+
+## Why we built it
+
+Questions about where to invest in health care, housing or resilience are geographic and cut across several topics. The evidence is public, but it is scattered across dozens of federal releases at different scales: counties, tracts, facilities and plants.
+
+Conventional AI systems answer these questions by retrieving a handful of passages. A retriever chooses which places to look at before the model has reasoned about anything, so the outlier county, the hidden tract or the facility that is a single point of failure is easy to miss.
+
+Long context changes this. With a four-million-token window, the whole national evidence package fits in one prompt, and the model can compare every county with every other before it answers. VeryBigGIS is our test of whether that produces better, more checkable geographic analysis, presented so that non-specialists can explore it.
+
+## Live demonstration
+
+![VeryBigGIS homepage](docs/images/homepage.webp)
+
+- **https://verybiggis.com/**: the homepage. A live indicator shows whether Savant is reading right now, alongside a facts ribbon, the study library, a worked analysis and an explanation of the context window.
+- **https://verybiggis.com/#explore**: the map. It opens by replaying the latest analysis finding by finding, with a countdown to the next finding and the next analysis. Visitors can step through analyses, switch topic layers, open the SubQ analysis panel, compare two counties, or ask their own question in a private chat.
+- **https://verybiggis.com/#studies**: every completed study, with screenshots. Clicking one opens the map and starts the replay from that study.
+
+Visitor questions join a public line. Savant runs one analysis at a time, with a two-minute pause between runs. Each visitor's chat is private, but the analysis itself, and the question being analysed, are shown to everyone.
+
+## How we use SubQ Savant
+
+### What Savant receives
+
+Each analysis is a single chat-completion request to `subq-savant-1.4` with streaming and a strict JSON schema.
+
+1. **System prompt** (`SYSTEM_PROMPT` in `research.py`). It sets the analyst role and the rules:
+   - use only the package and never invent numbers
+   - cite exact 5-digit county FIPS codes
+   - describe associations, not causes
+   - pick the map layer that best shows the answer
+   - return exactly five stand-out facts
+   - state uncertainty honestly
+2. **User message.** The full context package (see [below](#how-geographic-context-is-assembled)), followed by a short tail: the question, an optional map selection, and for scoped studies one line saying which places and tables the package covers.
+
+The largest request to date carried **6,800,308 characters**, which SubQ measured at **3,820,852 prompt tokens**.
+
+### What Savant analyses
+
+Savant has everything in front of it at once:
+- 3,144 county rows, with about 90 indicators each across the eight topics
+- 950 precomputed cross-topic Spearman correlations, nationally and by Census region
+- 5,370 hospitals, 17,813 health-center sites, 14,676 nursing homes, 15,249 power plants and 1,870 Superfund sites
+- 84,120 census-tract vulnerability profiles
+
+It decides which of these matter for the question. It then compares places, finds regional patterns and outliers, and drills into tracts or facilities where they sharpen a finding.
+
+### What Savant returns
+
+A JSON object matching `SCHEMA` in `research.py`:
+- `title`, `summary` and `answerable`
+- 2–5 `findings`, each with supporting counties
+- `flagged` counties
+- the `metric`, i.e. the map layer that best shows the answer
+- headline `stats` and a comparison `chart`
+- `needs` and `further` questions
+- `datasets_used` and `limitations`
+- a `relationship` block for cross-topic questions
+- exactly five `standouts` (title, one-sentence fact, why it matters, the counties involved and a layer)
+
+### What the application does with it (conventional code, not AI)
+
+**Validation:** `research._validate()` checks the response before anything is shown:
+- normalises every FIPS code and drops any not present in the package
+- de-duplicates and caps the lists
+- replaces an unknown map layer with a sensible default
+- keeps only stand-out facts that name real counties
+- maps cited dataset keys to the catalogue
+- attaches a context record: SubQ-measured `prompt_tokens`, reasoning and completion tokens, latency, and the tables and row counts sent
+
+**Visualisation:** the frontend (Preact, MapLibre GL, deck.gl) draws the chosen layer, highlights each finding's counties, labels them, frames the camera on them, and builds the replay scenes.
+
+**Other AI involved:** an optional, separate OpenAI model (`openai_client.py`) acts as a chat router. It answers quick conversational turns, such as definitions or "what does this index mean?", using a small context. It rewrites follow-ups into standalone questions for the queue. It never produces the analyses, which come only from SubQ Savant. With no OpenAI key, every question goes straight to the queue.
+
+**Computed before Savant sees the data:** composite indexes, straight-line distances to emergency departments and the correlation table are calculated by deterministic Python code when the snapshot is built. Savant receives them as data.
+
+## Why long context matters
+
+Most of what VeryBigGIS finds depends on comparisons that a retriever cannot set up in advance.
+
+- **Outliers need the whole distribution.** Saying that a county with 43% poverty has unusually low economic distress means knowing how every other high-poverty county fares. In study #286, Savant found Sioux County, ND (43.3% poverty, distress index 65.9) and contrasted Woodruff County, AR with its neighbour Phillips County.
+- **Hidden pockets need tracts and counties together.** Study #363 paired the 84,120-row tract table with the county table. It found tracts such as Santa Clara County tract 504418 (55% below 150% of poverty, 30% without a vehicle) inside counties whose averages look comfortable (11% and 5.8%). A query filtered on county averages would never retrieve those tracts.
+- **Single points of failure need facilities joined to need.** Study #285 asked which counties would lose their only emergency department if small hospitals in shortage counties closed. Answering it means checking every hospital against every county's shortage designation, age profile, vehicle access and disaster risk at the same time.
+- **Cross-topic patterns need every topic at once.** Study #361 asked which traits travel together across all eight topics, and which counties break the pattern.
+
+We cannot prove that retrieval would miss each of these. What we can say is that every one of these findings depended on a comparison across the full table, and that the package gave Savant that table whole.
+
+### Context sizes: measured and estimated
+
+Two kinds of number appear in this project, and we keep them separate.
+
+- **Measured** values are the `prompt_tokens` that SubQ reports in its usage data for a request. Every token figure in this README attributed to a specific analysis is measured.
+- **Estimated** values are character counts divided by a chars-per-token ratio. The ratio is calibrated from SubQ's past measurements, starting at 1.75. Estimates are used before a request runs: in the live meter, and for budget trimming.
+
+The table below is from the production database on 2026-12-13.
+
+| Statistic (completed analyses with measured usage) | Value |
+|---|---|
+| Analyses | 55 |
+| Total prompt tokens read by Savant | 181,639,003 |
+| Largest single prompt | 3,820,852 tokens (study #285) |
+| Median prompt | 3,820,817 tokens |
+| Analyses above 3 million tokens | 42 |
+| Smallest prompt (scoped to one state) | 54,058 tokens (study #359, West Virginia) |
+| Median run time, request to validated answer | about 8.5 minutes |
+
+The full national package and its sections. Token counts here are estimates:
+
+| Section | Rows | Estimated tokens |
+|---|---|---|
+| Counties (all indicators) | 3,144 | 643,032 |
+| Cross-topic relationships | 950 | 20,865 |
+| Hospitals | 5,370 | 235,257 |
+| Health-center sites | 17,813 | 508,769 |
+| Nursing homes | 14,676 | 495,645 |
+| Power plants | 15,249 | 542,970 |
+| Superfund sites | 1,870 | 76,643 |
+| Census tracts | 84,120 | 1,288,952 |
+| **Total** | **143,192** | **about 3.82 million** (6,800,308 characters) |
+
+Studies can also run on a **scoped package**: selected states and/or selected tables. These are the measured sizes of the scoped studies run so far:
+
+| Study | Package | Measured prompt tokens |
+|---|---|---|
+| #359 West Virginia's stacked burdens | West Virginia, all tables | 54,058 |
+| #360 Deep South sole-ER hospitals | MS, AL, LA, AR, all tables | 255,458 |
+| #361 What travels together | National, county tables only | 886,541 |
+| #362 Health centers vs. closing hospitals | National, counties + hospitals + health centers | 1,422,094 |
+| #363 Hidden tract pockets | National, counties + every census tract | 2,402,856 |
+
+## Geographic data architecture
+
+All data lives in PostgreSQL with PostGIS (`models.py`):
+
+- `context_snapshots`: one row per complete national build from GeoAmCan, with dataset releases, formulas and counts. A snapshot is used only once it is complete.
+- `county_health`: one row per county per snapshot. A JSON `data` column holds every indicator across the eight topics, plus yearly population series.
+- `health_facilities`: hospitals, health-center sites and nursing homes, with coordinates and county FIPS.
+- `tract_vulnerability`: CDC/ATSDR SVI for every census tract.
+- `research_requests`: the public analysis queue and history. It holds the question, job, status, heartbeat, live progress, the validated result, and measured token usage.
+- `context_exports`: GeoAmCan bulk context-export jobs (job ID, idempotency key, manifest and verified local files).
+
+Power-plant and Superfund/brownfield point layers are built into JSON files under `data/`. County boundaries come from the us-atlas TopoJSON shipped in `static/data/`.
+
+## How GeoAmCan supplies the evidence
+
+GeoAmCan is a geographic data API that serves federal and public datasets at consistent geographies, each with release and vintage metadata. VeryBigGIS uses it in two ways:
+
+- **REST reads** (`geoamcan_client.py`): paged, rate-limit-aware calls for each dataset, such as `/v1/health/social-vulnerability`, `/v1/health/ahrf`, `/v1/health/care-facilities`, `/v1/health/centers`, `/v1/employment`, `/v1/demographics`, `/v1/energy/infrastructure`, `/v1/environment/superfund` and `/v1/funding/usaspending/search`.
+- **Context exports** (`geoamcan_export.py`): the bulk export workflow. It creates a job with an idempotency key, polls it, reads every manifest page, downloads the files and verifies SHA-256 checksums, and extracts the archives safely. Used for state-by-state topic data such as ACS, NCES schools, BEA income, building permits, the FHFA house-price index and the FEMA National Risk Index.
+
+The snapshot builders call these clients, compute derived indicators and composite indexes, and store one complete national snapshot:
+- `health_context.py`: healthcare
+- `health_series.py`: population series
+- `topics_data.py`: the other seven topics
+- `relationships.py`: the correlation table
+
+The GeoAmCan API key is used only on the server. It never reaches the browser, logs or prompts. This repository contains only the client side of GeoAmCan; its backend is not part of VeryBigGIS.
+
+## How geographic context is assembled
+
+`research_context.get_package(snapshot, scope=None)` turns a snapshot into one deterministic text document. The identical prefix is reused across questions. In order, it contains:
+
+1. **Heading and methodology:** the snapshot ID and build date, the formula for every derived indicator, and the release of every dataset.
+2. **Column legend:** what each CSV column means and its units.
+3. **CSV sections:** counties, relationships, hospitals, health-center sites, nursing homes, power plants, Superfund sites and census tracts. Tracts are grouped under `@<county FIPS>` lines to save tokens. Numbers are rounded to meaningful precision, for example coordinates to about 1 km and tract percentages to whole numbers.
+
+**Optional scope.** A scope such as `{"label": "West Virginia, all tables", "states": ["WV"]}` filters every table to those states and/or keeps only the named tables. The relationships section is then recomputed for the filtered counties.
+
+**Budget.** If a package would exceed `CONTEXT_TOKEN_BUDGET`, whole sections are dropped from the end, tracts first, and the omission is written into the package and the result.
+
+See [docs/package-excerpt.txt](docs/package-excerpt.txt) for the exact format: our methodology and legend text, plus the first three rows of each table.
+
+## How a question becomes an interactive map
+
+```mermaid
+sequenceDiagram
+    participant U as Visitor
+    participant W as Browser (Preact + MapLibre + deck.gl)
+    participant F as Flask API
+    participant R as Chat router (optional OpenAI)
+    participant Q as Postgres queue
+    participant S as SubQ Savant
+    U->>W: Ask a question in the private chat
+    W->>F: POST /api/research (Server-Sent Events)
+    F->>R: Small context: legend, selected county, conversation
+    R-->>F: route = chat (answer now) or analyze (standalone question)
+    F->>Q: Enqueue analysis (deduplicated by question, snapshot and scope)
+    Note over Q: One analysis at a time, 120 s cooldown, heartbeat recovery
+    Q->>F: Dispatcher claims the next job
+    F->>S: System prompt + full context package + question (streaming, strict JSON schema)
+    S-->>F: Reasoning and answer stream, then usage (measured prompt tokens)
+    F->>F: Validate FIPS, layers, stand-outs; attach context record
+    F-->>W: Live progress, then the validated result
+    W->>U: Map layer, highlighted counties, findings, stand-out facts, replay
+```
+
+While a job runs, every visitor sees its progress:
+- elapsed time
+- the reasoning steps streamed so far
+- the answer's title and regions as they arrive
+- real lines from the package Savant is reading
+- the questions waiting in line
+
+When it finishes, the result loads onto every visitor's map and joins the library.
+
+## Example research questions
+
+The curated studies are in `studies/*.json` and can be queued with `flask queue-studies <file>`. Examples:
+
+- If every hospital with fewer than 25 beds in a county that already has a primary-care shortage closed, which counties would lose their only emergency department? How many residents over 65, without a vehicle, or in high disaster-risk areas would be stranded?
+- Find positive-deviant counties: places whose poverty, education and rurality predict economic distress, but that are doing far better than their look-alikes. What do they share in healthcare, internet access, energy and federal investment?
+- Where are the hidden pockets: census tracts with severe poverty, no vehicle and high vulnerability inside counties whose averages look fine on housing and health?
+- Inside West Virginia, tract by tract: where do health-care gaps, coal-era job loss and flood or disaster risk stack up in the same places?
+- Rank the 20 counties where an extra federal dollar would do the most good, weighing healthcare access gaps, economic distress, education gaps, disaster risk and current federal funding per resident.
+
+A reproducible walkthrough is in [examples/example-question.md](examples/example-question.md). A complete real result, with all findings, stand-out facts and its context record, is in [examples/sample-result.json](examples/sample-result.json).
+
+## Real findings and case studies
+
+All excerpts below are from SubQ Savant's validated output. Token counts are measured. Each study can be replayed at https://verybiggis.com/#studies.
+
+**#285 If small hospitals closed in shortage counties: who loses their only ED?** National package, 3,820,852 tokens.
+- North Slope Borough, AK has 36.5% of households without a vehicle and a 10-bed hospital that is its only emergency facility.
+- Randolph County, AL is a whole-county primary-care shortage area whose only emergency department is a 15-bed critical access hospital; 20.9% of its 22,179 residents are 65 or older.
+
+**#286 Positive-deviant counties: low distress despite high poverty.** National package, 3,820,846 tokens.
+- Sioux County, ND has 43.3% of residents below the poverty line but an economic distress index of 65.9, with 2.9% unemployment.
+- Woodruff County, AR has 24.1% poverty, 3.6% unemployment and a distress index of 57.5, while neighbouring Phillips County, AR has 29.4% poverty and a distress index of 93.9.
+
+**#363 Hidden tract pockets inside well-averaged counties.** Counties plus every census tract, 2,402,856 tokens.
+- Santa Clara County tract 504418 has 55% of residents below 150% of poverty, 30% without a vehicle and an SVI of 0.94, against county averages of 11%, 5.8% and 0.36.
+- Fairfax County tract 431100 has 50% below 150% of poverty, 44% without a vehicle and an SVI of 0.88, against county averages of 9.9%, 4.6% and 0.24.
+
+**#359 West Virginia's stacked burdens and hidden tract pockets.** West Virginia only, 54,058 tokens.
+- McDowell County combines an access-gap index of 63.8, an economic-distress index of 98.4 and a disaster-risk index of 86.4.
+- Kanawha County tract 000900 has an SVI of 0.98, with 71% below 150% of poverty and 64% of households without a vehicle, while the county as a whole is at 0.53.
+
+These are associations in public data, not causal claims. They come with the limitations Savant stated in each result.
+
+![County labels on a highlighted finding](docs/images/finding-labels.webp)
+
+## Data sources and provenance
+
+All indicators come from public U.S. sources, delivered through the GeoAmCan API. The package's methodology section names the release of every dataset, and each result lists the datasets Savant cited.
+
+The package's citation catalogue (`DATASETS` in `research_context.py`) lists 22 datasets:
+
+| Source | Datasets |
+|---|---|
+| CDC / ATSDR | Social Vulnerability Index 2022 (county and tract) |
+| HRSA | Area Health Resources Files; HPSA codes; health-center service delivery sites |
+| CMS | Hospital General Information and Provider of Services; nursing-home provider information |
+| U.S. Census Bureau | County internal points (Gazetteer); ACS 5-year; Building Permits Survey; Population Estimates |
+| BLS | Local Area Unemployment Statistics; Quarterly Census of Employment and Wages |
+| BEA | Personal income by county |
+| FHFA | House Price Index (county) |
+| U.S. EIA | EIA-860M generator inventory |
+| LBNL | Interconnection queue requests |
+| USGS | U.S. Wind Turbine Database; large-scale solar footprints |
+| U.S. EPA | AirData and Toxics Release Inventory; Superfund NPL and SAA sites; Brownfields (ACRES) |
+| VeryBigGIS | Derived indicators (per-10,000 rates, emergency-department distance, composite indexes) |
+
+The education, resilience and investment indicators use further public sources through GeoAmCan:
+- education: ACS educational attainment and child poverty, and NCES schools
+- resilience: the FEMA National Risk Index and NOAA Storm Events
+- investment: USAspending federal awards, CDFI Fund New Markets Tax Credit investments, and Opportunity Zones
+
+**Derived indicators** are documented with their formulas in the package itself. For example, the healthcare access-gap index is made of national percentile ranks: 30% primary-care physician supply, 25% distance to an emergency hospital, 15% uninsured share, 15% SVI and 15% HRSA shortage designation.
+
+Distances are straight-line miles from the county's Census internal point to the nearest hospital reporting emergency services. They are not drive times.
+
+This repository does not redistribute these datasets. You build your own snapshot with your own GeoAmCan key. `docs/package-excerpt.txt` shows only a few rows to illustrate the format.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources["Public sources"]
+        FED["CDC, HRSA, CMS, Census, BLS, BEA, FHFA,<br/>EIA, USGS, LBNL, EPA, FEMA, NOAA, NCES,<br/>USAspending, CDFI Fund"]
+    end
+    subgraph GAC["GeoAmCan API"]
+        REST["REST datasets"]
+        EXP["Context exports<br/>(manifest + SHA-256)"]
+    end
+    subgraph Build["Snapshot build (Flask CLI)"]
+        HC["health_context.py<br/>health_series.py"]
+        TD["topics_data.py"]
+        REL["relationships.py<br/>(Spearman, by region)"]
+    end
+    DB[("PostgreSQL + PostGIS<br/>snapshots, counties,<br/>facilities, tracts, queue")]
+    PKG["research_context.py<br/>context package<br/>(up to ~3.82M tokens)"]
+    Q["research.py<br/>public FIFO queue,<br/>dispatcher, validation"]
+    SAV["SubQ Savant<br/>subq-savant-1.4"]
+    OAI["OpenAI chat router<br/>(optional)"]
+    UI["Browser<br/>Preact + MapLibre GL + deck.gl"]
+
+    FED --> GAC
+    REST --> HC & TD
+    EXP --> TD & HC
+    HC & TD --> DB
+    DB --> REL --> DB
+    DB --> PKG --> Q
+    Q <--> SAV
+    UI <-->|"/api (SSE + JSON)"| Q
+    Q <--> OAI
+    DB -->|"/api/geo layers"| UI
+```
+
+**Repository layout**
+
+| Path | Purpose |
+|---|---|
+| `app.py` | Flask app, homepage, health check, CLI commands (snapshot builds, `queue-studies`, `package-size`, `geoamcan-export-check`) |
+| `research.py` | Research API, Server-Sent Events, public queue and dispatcher, SubQ prompt and schema, validation, public history endpoints, map layer API |
+| `research_context.py` | Context package construction, scoping, budget trimming, token estimation |
+| `subq_client.py` | SubQ Savant client: streaming chat completions, strict JSON schema, 429/503 retry, progress callbacks |
+| `openai_client.py` | Optional chat-router client |
+| `geoamcan_client.py`, `geoamcan_export.py` | GeoAmCan REST client and context-export lifecycle |
+| `health_context.py`, `health_series.py`, `topics_data.py`, `relationships.py` | Snapshot builders and derived indicators |
+| `models.py`, `migrations/` | Database schema |
+| `templates/`, `static/` | Server templates and the no-build frontend (vendored libraries, fonts, county boundaries) |
+| `studies/` | Curated study questions, including scoped ones |
+| `tests/` | Automated tests |
+| `scripts/shots.py` | Optional headless-Chrome tool that captures study thumbnails |
+| `docs/` | Architecture notes, package excerpt, screenshots |
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Installation
+
+**Requirements:**
+- Python 3.12
+- PostgreSQL 14 or newer with the PostGIS extension
+- About 500 MB of free disk space for a full snapshot and its downloads
+
+No Node.js or build step is needed: the frontend is served as plain ES modules with vendored libraries.
+
+```bash
+git clone https://github.com/3andB/verybiggis.git
+cd verybiggis
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+Create a database and enable PostGIS. The extension needs a superuser:
+
+```bash
+sudo -u postgres psql <<'SQL'
+CREATE ROLE verybiggis LOGIN PASSWORD 'change-me';
+CREATE DATABASE verybiggis OWNER verybiggis;
+\c verybiggis
+CREATE EXTENSION postgis;
+SQL
+```
+
+Configure and migrate:
+
+```bash
+cp .env.example .env          # set SECRET_KEY and DATABASE_URL
+export FLASK_APP=app
+flask db upgrade
+flask run                     # http://127.0.0.1:5000
+```
+
+With no API keys, the application runs in **demo mode**:
+- the frontend uses the illustrative data bundled with it
+- `/api/public/*` returns an empty library
+- no external requests are made
+
+### Building real data (requires a GeoAmCan key)
+
+```bash
+# in .env: GEOAMCAN_API_KEY=...
+flask build-health-context            # national healthcare snapshot (thousands of API calls)
+flask build-health-context --states 54 # or a quick partial build (state FIPS), e.g. West Virginia
+flask build-health-series             # yearly population series
+for t in economy housing energy environment education resilience investment; do flask build-topic $t; done  # national, per-state exports
+```
+
+Then set `FRONTEND_MODE=live` to use the real layers.
+
+### Running analyses (requires a SubQ key)
+
+```bash
+# in .env: SUBQ_API_KEY=...  and  RESEARCH_DISPATCHER=1
+flask package-size studies/library-4-sizes.json   # dry run: estimated size of each study's package
+flask queue-studies studies/library-4-sizes.json  # queue curated studies
+gunicorn -w 2 -k gthread --threads 8 --timeout 1500 app:app
+```
+
+A full national analysis sends about 3.8 million tokens to SubQ and typically takes 5–15 minutes. Each run is billed by SubQ.
+
+## Configuration
+
+Every setting is documented in [.env.example](.env.example).
+
+| Feature | Needs |
+|---|---|
+| Homepage, map, demo data, replay UI | Nothing external |
+| Real map layers and the context package | `GEOAMCAN_API_KEY` (to build a snapshot) |
+| Long-context analyses | `SUBQ_API_KEY` and `RESEARCH_DISPATCHER=1` |
+| Instant conversational replies and follow-up rewriting | `OPENAI_API_KEY` (optional; disable with `CHAT_ROUTER=0`) |
+| Elevation shading on the map | Internet access to AWS Terrain Tiles (public, no key) |
+
+Important settings:
+- `CONTEXT_TOKEN_BUDGET`: the package budget, in estimated tokens
+- `SUBQ_REASONING_EFFORT`: Savant's reasoning effort
+- `SUBQ_COOLDOWN_S`: the pause between analyses
+- `SUBQ_QUEUE_EXPIRE_H`: how long visitor questions wait before expiring (curated studies never expire)
+
+## Testing
+
+```bash
+export FLASK_APP=app
+flask db upgrade                       # against a separate test database
+RESEARCH_DISPATCHER=0 pytest -q
+```
+
+The tests need a migrated PostgreSQL/PostGIS database. Use a dedicated test database, never production. They make no network calls: SubQ, OpenAI and GeoAmCan are stubbed.
+
+They cover:
+- response validation (unknown FIPS, unknown layers, stand-out handling)
+- package budget trimming and scoping
+- the public queue (FIFO order, one at a time, cooldown, refining a question in line, shared identical questions, recovery after a crash, curated studies exempt from expiry)
+- public endpoints exposing no private fields
+- the GeoAmCan export lifecycle (manifest paging, checksum verification, idempotent resume, zip-slip rejection, error sanitising)
+- correlation statistics
+
+In our isolated run for this release, **38 tests passed** with outbound network access blocked.
+
+## Limitations
+
+- **Associations, not causes.** Savant is instructed to describe how indicators move together, never to claim causation. Composite indexes reflect our weighting choices, documented in the package.
+- **Data vintages differ.** Sources range from 2022 (SVI) to late 2026 (CMS, EIA, EPA), and AHRF counts can lag.
+- **Straight-line distances.** Emergency-department distance is not drive time.
+- **Model output is checked, not proven.** Validation guarantees that every highlighted county exists and every layer is valid. It cannot verify every sentence. Numbers in findings should be checked against the package, which is why each result records exactly what was sent.
+- **Storm and grant data quirks.** Some NOAA storm losses are filed under forecast zones rather than counties, so they are undercounted in some coastal counties. Statewide federal grants are often recorded at the state capital.
+- **Cost and latency.** Each national analysis is a multi-million-token request that takes minutes. The public site therefore runs one analysis at a time.
+- **Estimates vs measurements.** Live context sizes are estimated until SubQ reports usage. Measured counts can differ noticeably from estimates. For example, study #361 measured 886,541 tokens against an estimate of about 671,000.
+
+## Privacy and security
+
+- **No accounts.** The public application has no user accounts. Chat turns are logged on the server with a hashed IP address for rate limiting and operations, and are never shown publicly.
+- **What is public.** Questions sent for analysis, and their answers, are public by design, and the interface says so.
+- **IP addresses.** These are stored only as a salted hash, used for rate limits and to let a visitor refine their own waiting question. Public endpoints never expose these hashes (covered by tests).
+- **Credentials.** API keys are read from the server environment only. They are never sent to the browser, written to logs, or included in prompts. Error messages from GeoAmCan are sanitised before they are stored.
+- **GeoAmCan exports.** Downloads are checksum-verified and extracted with path-traversal protection.
+- **This repository** contains no credentials, database contents, logs, uploaded files or server configuration. It was checked with automated secret scanners and manually before publication. Use `.env.example` as the template for your own configuration.
+
+## Third-party acknowledgments
+
+- **SubQ Savant** by Subquadratic: long-context reasoning model.
+- **GeoAmCan** (api.geoamcan.com): geographic data API supplying all indicators and facility data.
+- **Public data producers:** CDC/ATSDR, HRSA, CMS, U.S. Census Bureau, BLS, BEA, FHFA, U.S. EIA, USGS, Lawrence Berkeley National Laboratory, U.S. EPA, FEMA, NOAA, NCES, USAspending.gov, CDFI Fund.
+- **Libraries:** MapLibre GL JS (BSD-3-Clause), deck.gl (MIT), Preact (MIT), htm (Apache-2.0), d3-array and d3-geo (ISC), topojson-client (ISC), us-atlas county boundaries (ISC; Census data in the public domain).
+- **Fonts:** Fraunces and Public Sans (SIL Open Font License 1.1).
+- **Elevation:** AWS Terrain Tiles (USGS 3DEP, SRTM and other sources).
+- **Python:** Flask, Flask-SQLAlchemy, Flask-Migrate, Alembic, SQLAlchemy, GeoAlchemy2, psycopg2, Requests, python-dotenv, gunicorn and their dependencies. See `requirements.txt`.
+
+Full notices and license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses/).
+
+## License
+
+Copyright (c) 2026 3andB, Inc. Created by Lee Eyerman. All rights reserved.
+
+This is not open-source software. You may inspect the code and run it locally to evaluate the competition entry; all other rights are reserved. See [LICENSE](LICENSE). Third-party components remain under their own licenses.

@@ -1,0 +1,36 @@
+VeryBigGIS
+Copyright (c) 2026 3andB, Inc. Created by Lee Eyerman. All rights reserved.
+
+This repository contains the original VeryBigGIS application source code,
+documentation, designs and curated research questions (the "Software"). The
+Software is proprietary. It is NOT licensed under any open-source license.
+
+Limited permission. Solely for the purpose of evaluating the VeryBigGIS entry in
+the Subquadratic Contextmaxxing Competition, you may:
+
+  1. view and inspect the Software, and
+  2. download and run it on your own computer for local, non-commercial
+     evaluation.
+
+All other rights are reserved. Without prior written permission from
+3andB, Inc. you may not copy (except as needed for the evaluation above),
+modify for redistribution, distribute, sublicense, publish, host as a service,
+use commercially, or create derivative works of the Software.
+
+This permission ends automatically when the competition evaluation ends or if
+you breach these terms. It does not grant any right to the names VeryBigGIS,
+3andB, GeoAmCan or SubQ, or to any data obtained through third-party services.
+
+Third-party components included in this repository (JavaScript libraries,
+fonts and boundary data under static/vendor, static/fonts and static/data) are
+licensed by their own authors under their own licenses. Those licenses are in
+the licenses/ directory and summarised in THIRD_PARTY_NOTICES.md, and they
+govern those components, not this notice.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL 3andB, INC. BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR
+ITS USE.
+
+Contact: info@3andb.com

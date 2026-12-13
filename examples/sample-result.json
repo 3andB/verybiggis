@@ -1,0 +1,403 @@
+{
+ "answerable": true,
+ "chart": {
+  "rows": [
+   {
+    "display": "38.4",
+    "label": "Bath County, VA",
+    "tone": "warm",
+    "value": 38.4
+   },
+   {
+    "display": "57.5",
+    "label": "Woodruff County, AR",
+    "tone": "warm",
+    "value": 57.5
+   },
+   {
+    "display": "65.9",
+    "label": "Sioux County, ND",
+    "tone": "warm",
+    "value": 65.9
+   },
+   {
+    "display": "86.1",
+    "label": "Oglala Lakota County, SD",
+    "tone": "warm",
+    "value": 86.1
+   },
+   {
+    "display": "92.0",
+    "label": "Holmes County, MS",
+    "tone": "warm",
+    "value": 92.0
+   },
+   {
+    "display": "93.9",
+    "label": "Phillips County, AR",
+    "tone": "warm",
+    "value": 93.9
+   }
+  ],
+  "title": "Economic distress index for high-poverty look-alikes",
+  "unit": "index 0-100 (higher = more distress)"
+ },
+ "context": {
+  "built_at": "2026-12-12",
+  "chars": 6800308,
+  "completion_tokens": 27862,
+  "est_tokens": 3818653,
+  "latency_s": 362.6,
+  "measured": true,
+  "model": "subq-savant-1.4",
+  "prompt_tokens": 3820846,
+  "reasoning_tokens": 25048,
+  "rows": 143192,
+  "sections": [
+   {
+    "est_tokens": 642899,
+    "key": "counties",
+    "label": "Counties",
+    "rows": 3144
+   },
+   {
+    "est_tokens": 20860,
+    "key": "relationships",
+    "label": "Cross-topic relationships",
+    "rows": 950
+   },
+   {
+    "est_tokens": 235208,
+    "key": "hospitals",
+    "label": "Hospitals",
+    "rows": 5370
+   },
+   {
+    "est_tokens": 508663,
+    "key": "health_centers",
+    "label": "Health center sites",
+    "rows": 17813
+   },
+   {
+    "est_tokens": 495542,
+    "key": "nursing_homes",
+    "label": "Nursing homes",
+    "rows": 14676
+   },
+   {
+    "est_tokens": 542857,
+    "key": "power_plants",
+    "label": "Power plants",
+    "rows": 15249
+   },
+   {
+    "est_tokens": 76627,
+    "key": "contaminated_sites",
+    "label": "Superfund sites",
+    "rows": 1870
+   },
+   {
+    "est_tokens": 1288685,
+    "key": "tracts",
+    "label": "Census tracts",
+    "rows": 84120
+   }
+  ],
+  "snapshot": 5,
+  "window": 4000000
+ },
+ "evidence": [
+  {
+   "name": "Derived indicators (per-10k rates, ER distance, access-gap index)",
+   "owner": "verybiggis from the above",
+   "vintage": "computed at snapshot build"
+  },
+  {
+   "name": "Social Vulnerability Index (county + tract)",
+   "owner": "CDC / ATSDR",
+   "vintage": "2022 (ACS 2018\u20132022)"
+  },
+  {
+   "name": "Area Health Resources Files",
+   "owner": "HRSA",
+   "vintage": "2024\u20132025 release (2022\u20132025 measures)"
+  },
+  {
+   "name": "Health Professional Shortage Area codes (via AHRF)",
+   "owner": "HRSA",
+   "vintage": "2025"
+  },
+  {
+   "name": "American Community Survey 5-year (income, poverty, housing)",
+   "owner": "U.S. Census Bureau",
+   "vintage": "2020\u20132024"
+  },
+  {
+   "name": "EIA-860M monthly generator inventory",
+   "owner": "U.S. EIA",
+   "vintage": "October 2026 (preliminary)"
+  },
+  {
+   "name": "Local Area Unemployment Statistics",
+   "owner": "BLS",
+   "vintage": "annual 2020\u20132024"
+  },
+  {
+   "name": "Personal income by county (CAINC1)",
+   "owner": "BEA",
+   "vintage": "latest published year"
+  }
+ ],
+ "findings": [
+  {
+   "count": 4,
+   "fips": [
+    "38085",
+    "28051",
+    "05147",
+    "05107"
+   ],
+   "id": "f0",
+   "region": "Great Plains and Delta",
+   "text": "Nationally the distress index and the poverty rate move together (rho 0.797, 3,143 counties), and 1,290 counties are above the median on both. Yet 280 counties are above median poverty and below median distress, and the spread can be huge: Sioux County, ND (43.3% below poverty, distress 65.9, unemployment 2.9%) is far below Holmes County, MS (36.4%, distress 92, unemployment 5.2%), and Woodruff County, AR (24.1% poverty, distress 57.5) is far below Phillips County, AR (29.4%, distress 93.9).",
+   "title": "Poverty predicts distress, but 280 counties beat the prediction"
+  },
+  {
+   "count": 2,
+   "fips": [
+    "38085",
+    "51017"
+   ],
+   "id": "f1",
+   "region": "Appalachia and Plains",
+   "text": "The over-performers do not stand out for clinicians. Sioux County, ND records 0 primary-care physicians (access gap 97) and Bath County, VA also records 0 (gap 60.6), despite distress of 65.9 and 38.4. Across all counties, provider supply predicts the access gap strongly (rho -0.745 for gap vs primary-care physicians per 10,000) but the gap predicts distress only moderately (rho 0.384), so low distress does not imply good access.",
+   "title": "Healthcare supply is not what rescues them"
+  },
+  {
+   "count": 4,
+   "fips": [
+    "38085",
+    "46102",
+    "51017",
+    "05147"
+   ],
+   "id": "f2",
+   "region": "Great Plains, Deep South and Appalachia",
+   "text": "Sioux County, ND has 27.1% of households without internet and 2.9% unemployment, versus 42.8% and 5.4% in Oglala Lakota, SD; Bath County, VA has 26.7% without internet and 2.6% unemployment, while Woodruff County, AR has 25.8% without internet and 3.6% unemployment. Education is similarly weak in the Dakota pair (B.A.-or-higher 12.1% in Sioux, 11.8% in Oglala), so connectivity and employment differ more than schooling does.",
+   "title": "Unemployment and internet access separate them more sharply"
+  },
+  {
+   "count": 3,
+   "fips": [
+    "51017",
+    "05147",
+    "38085"
+   ],
+   "id": "f3",
+   "region": "Mountain West to the Delta",
+   "text": "Energy looks like a lottery rather than a common trait. Bath County, VA hosts 2,867 MW of operating capacity (686.4 MW per 1,000 residents, 100% clean), Woodruff County, AR has 122 MW (19.5 MW per 1,000) and Sioux County, ND has no plant of 1 MW or more. Only Bath combines heavy generation with low distress (38.4).",
+   "title": "Energy capacity is idiosyncratic, not shared"
+  },
+  {
+   "count": 4,
+   "fips": [
+    "38085",
+    "46102",
+    "05147",
+    "51017"
+   ],
+   "id": "f4",
+   "region": "Northern Plains and Delta",
+   "text": "Federal grant obligations per resident in FY2025 are $14,851 in Sioux County, ND, $5,793 in Oglala Lakota, SD and $3,102 in Woodruff County, AR - Sioux draws about 2.6 times what Oglala does (14,851 / 5,793) while having the lower distress (65.9 vs 86.1). Bath County, VA's recorded value is -$275, an implausible figure that illustrates the place-of-performance accounting caveat in the methodology.",
+   "title": "Federal grants vary widely among look-alikes"
+  }
+ ],
+ "flagged": [
+  "38085",
+  "46102",
+  "28051",
+  "05147",
+  "05107",
+  "51017"
+ ],
+ "further": [
+  "Which rural counties have the widest gap between their child-poverty rate and their economic distress index?",
+  "Do counties with interconnection-queue or clean-energy capacity show lower distress than their poverty would predict?",
+  "How does federal grant dollars per resident line up with healthcare access gaps in rural counties?"
+ ],
+ "id": "r1a26d6b9230",
+ "intent": "live",
+ "job_id": 286,
+ "metric": "econDistress",
+ "needs": [
+  "For high-poverty, lower-distress rural counties, protect what is working: sustained broadband build-out (27.1% of Sioux County households and 42.8% of Oglala Lakota households lack internet) and the institutions (tribal enterprises, hospitals, energy facilities) that keep unemployment low.",
+  "Close clinician shortages where they are most acute: Sioux County, ND and Bath County, VA both report zero primary-care physicians per 10,000 residents, with access gaps of 97 and 60.6.",
+  "Make federal grant reporting and delivery transparent for small rural counties - per-resident obligations range from $3,102 to $14,851 among these look-alikes, and some records are negative or implausible."
+ ],
+ "question": "Find positive deviant counties: places whose poverty, education and rurality predict economic distress, but that are doing far better than their look-alikes. What do they share in healthcare, internet access, energy and federal investment?",
+ "relationship": {
+  "both": [
+   "28051",
+   "05107",
+   "46102"
+  ],
+  "peers": [
+   "Sioux County, ND and Holmes County, MS are both rural, majority-minority counties with extreme poverty, but Sioux has 2.9% unemployment and distress 65.9 while Holmes has 5.2% and 92.",
+   "Woodruff and Phillips counties in Arkansas are similar Delta counties, yet Woodruff's 57.5 distress contrasts with Phillips's 93.9 at only slightly different poverty rates.",
+   "Bath County, VA shows the same pattern in the East: 23.8% poverty but distress 38.4, helped by 2.6% unemployment and a large energy facility."
+  ],
+  "rho": 0.797,
+  "summary": "Nationally, county poverty and the economic-distress index are strongly and positively associated (rho 0.797; 1,290 counties above median on both). The association is far from deterministic: 280 counties are above median poverty but below median distress, and 279 show the reverse. The over-performers tend to have low unemployment and better internet connectivity, while their clinician supply is often poor.",
+  "x": "poverty",
+  "x_only": [
+   "38085",
+   "05147",
+   "51017"
+  ],
+  "y": "econDistress",
+  "y_only": []
+ },
+ "scenario": false,
+ "simulated": false,
+ "standouts": [
+  {
+   "fact": "Bath County, VA has 2,867 MW of operating generating capacity, 686.4 MW per 1,000 residents, all from clean sources.",
+   "fips": [
+    "51017"
+   ],
+   "metric": "energyPer1k",
+   "title": "A power county of 4,177",
+   "why": "That is an extraordinary concentration for a county with 23.8% of residents below poverty and an access gap of 60.6 - a reminder that rural places can be energy-rich and service-poor at the same time."
+  },
+  {
+   "fact": "Sioux County, ND has 43.3% of residents below the poverty line but a distress index of 65.9, with 2.9% unemployment.",
+   "fips": [
+    "38085",
+    "28051"
+   ],
+   "metric": "econDistress",
+   "title": "Poverty 43%, distress 66",
+   "why": "Comparable high-poverty counties such as Holmes County, MS (36.4% poverty) score 92 on distress; the difference is driven by unemployment, job change and income rather than by poverty itself."
+  },
+  {
+   "fact": "Woodruff County, AR has 24.1% poverty, 3.6% unemployment and distress 57.5, while Phillips County, AR has 29.4% poverty and distress 93.9.",
+   "fips": [
+    "05147",
+    "05107"
+   ],
+   "metric": "unemployment",
+   "title": "The Delta's quieter outlier",
+   "why": "Both are small, rural, mostly Black Delta counties; the 36-point distress gap with only a 5-point poverty difference is the kind of contradiction that deserves a closer look."
+  },
+  {
+   "fact": "Both Sioux County, ND (gap 97) and Bath County, VA (gap 60.6) record zero primary-care physicians per 10,000 residents.",
+   "fips": [
+    "38085",
+    "51017"
+   ],
+   "metric": "shortage",
+   "title": "No doctors, less distress",
+   "why": "It shows that the healthcare-access index and the economic-distress index are measuring different things - nationally they correlate only 0.384."
+  },
+  {
+   "fact": "Sioux County, ND received $14,851 in FY2025 federal grant obligations per resident versus $5,793 in Oglala Lakota, SD.",
+   "fips": [
+    "38085",
+    "46102"
+   ],
+   "metric": "investPerCap",
+   "title": "Grants differ 2.6-fold",
+   "why": "The two are similar rural, high-poverty counties with large Native American populations, so the difference in federal investment per person is striking - though grant accounting by place of performance makes exact comparisons uncertain."
+  }
+ ],
+ "state": null,
+ "stats": [
+  {
+   "label": "Distress vs poverty correlation",
+   "note": "Spearman rho, 3,143 counties",
+   "value": "0.797"
+  },
+  {
+   "label": "High-poverty, low-distress counties",
+   "note": "above median poverty, below median distress",
+   "value": "280"
+  },
+  {
+   "label": "Bath County, VA capacity",
+   "note": "MW per 1,000 residents, 100% clean",
+   "value": "686.4"
+  },
+  {
+   "label": "Sioux County, ND unemployment",
+   "note": "with 43.3% below the poverty line",
+   "value": "2.9%"
+  }
+ ],
+ "summary": "Comparing every county's distress index with its poverty rate (Spearman rho 0.797 nationally) leaves a real band of over-performers: 280 counties sit above the national median on poverty yet below it on distress. The ones I can name share low unemployment and comparatively better household internet, not better doctor supply: Sioux County, ND has 43.3% poverty, 2.9% unemployment and distress 65.9, while Holmes County, MS has lower poverty (36.4%) but 5.2% unemployment and distress 92. Energy and federal dollars are idiosyncratic - Bath County, VA hosts 2,867 MW for 4,177 people, and Sioux ND draws $14,851 in federal grants per resident versus $5,793 in Oglala Lakota, SD. The package has no residual-regression field, so 'look-alikes' here means counties with similar poverty, education and rurality compared directly on the index values.",
+ "title": "Positive-deviant counties: low distress despite high poverty",
+ "topic": "economy",
+ "topics": [
+  "economy",
+  "healthcare",
+  "energy",
+  "investment"
+ ],
+ "transparency": {
+  "areas": "3,144 counties, 84,120 census tracts \u2014 the whole United States in one context",
+  "datasets": [
+   {
+    "name": "Derived indicators (per-10k rates, ER distance, access-gap index)",
+    "owner": "verybiggis from the above",
+    "vintage": "computed at snapshot build"
+   },
+   {
+    "name": "Social Vulnerability Index (county + tract)",
+    "owner": "CDC / ATSDR",
+    "vintage": "2022 (ACS 2018\u20132022)"
+   },
+   {
+    "name": "Area Health Resources Files",
+    "owner": "HRSA",
+    "vintage": "2024\u20132025 release (2022\u20132025 measures)"
+   },
+   {
+    "name": "Health Professional Shortage Area codes (via AHRF)",
+    "owner": "HRSA",
+    "vintage": "2025"
+   },
+   {
+    "name": "American Community Survey 5-year (income, poverty, housing)",
+    "owner": "U.S. Census Bureau",
+    "vintage": "2020\u20132024"
+   },
+   {
+    "name": "EIA-860M monthly generator inventory",
+    "owner": "U.S. EIA",
+    "vintage": "October 2026 (preliminary)"
+   },
+   {
+    "name": "Local Area Unemployment Statistics",
+    "owner": "BLS",
+    "vintage": "annual 2020\u20132024"
+   },
+   {
+    "name": "Personal income by county (CAINC1)",
+    "owner": "BEA",
+    "vintage": "latest published year"
+   }
+  ],
+  "limitations": [
+   "The package has no regression-residual field; positive deviance is inferred by comparing distress with poverty, education and rurality directly.",
+   "Federal grants are recorded by place of performance, which can inflate or distort small rural counties (some values are negative).",
+   "Distance to emergency care (er_mi) is straight-line miles, not drive time.",
+   "Provider counts (AHRF) reflect the 2023 baseline and may lag current staffing.",
+   "Relationships describe how indicators move together across counties; they do not show cause and effect, and improving one will not necessarily change the other.",
+   "Distance to emergency care is straight-line from a county's internal point, not road drive time.",
+   "AI-generated analysis: verify important figures against the cited sources before acting on them."
+  ],
+  "records": "143,192 rows across 8 tables",
+  "tokens": "3,820,846 tokens sent to SubQ Savant (measured)",
+  "vintage": "SVI 2022 \u00b7 AHRF 2024\u201325 \u00b7 CMS Nov 2026 \u00b7 HRSA Nov 2026"
+ },
+ "year": 2024
+}

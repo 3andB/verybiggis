@@ -1,0 +1,79 @@
+/* verybiggis design tokens — single source of truth for color, type, space, motion. */
+@font-face{font-family:"Fraunces";src:url("../fonts/fraunces-latin-wght-normal.woff2") format("woff2");font-weight:300 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Fraunces";src:url("../fonts/fraunces-latin-wght-italic.woff2") format("woff2");font-weight:300 900;font-style:italic;font-display:swap}
+@font-face{font-family:"Public Sans";src:url("../fonts/public-sans-latin-wght-normal.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+
+:root{
+  color-scheme: dark;
+  /* Core palette */
+  --night-900:#050b16;
+  --night-800:#08111f;
+  --night-700:#0c1829;
+  --night-600:#112139;
+  --night-500:#18304f;
+  --night-400:#26456b;
+  --night-300:#4b6a90;
+  --ivory-50:#fbf8f1;
+  --ivory-100:#f5f0e6;
+  --ivory-200:#ebe3d3;
+  --ivory-300:#d9ceb8;
+  --teal-300:#8eeae3;
+  --teal-400:#5fdcd3;
+  --teal-500:#33c2b9;
+  --teal-600:#1f9c95;
+  --teal-700:#14716d;
+  --amber-300:#f8d08a;
+  --amber-400:#f2b045;
+  --amber-500:#d9922a;
+  --amber-700:#8a5718;
+  --rose-400:#e9867a;
+
+  /* Semantic */
+  --bg:var(--night-800);
+  --bg-raised:var(--night-700);
+  --bg-sunken:var(--night-900);
+  --surface:rgba(12,24,41,.86);
+  --surface-strong:rgba(10,20,36,.96);
+  --line:rgba(245,240,230,.10);
+  --line-strong:rgba(245,240,230,.20);
+  --ink:var(--ivory-100);
+  --ink-soft:rgba(245,240,230,.74);
+  --ink-mute:rgba(245,240,230,.56);
+  --accent:var(--teal-400);
+  --accent-strong:var(--teal-500);
+  --warm:var(--amber-400);
+  --paper:var(--ivory-100);
+  --paper-ink:#0d1a2c;
+  --paper-ink-soft:#3e4c60;
+  --paper-line:rgba(13,26,44,.12);
+
+  /* Type */
+  --font-display:"Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-ui:"Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-hero:clamp(48px, 7.4vw, 112px);
+  --fs-h1:clamp(36px, 4.6vw, 64px);
+  --fs-h2:clamp(30px, 3.4vw, 48px);
+  --fs-h3:clamp(22px, 2vw, 28px);
+  --fs-lead:clamp(18px, 1.5vw, 21px);
+  --fs-body:17px;
+  --fs-ui:15px;
+  --fs-small:14px;
+  --fs-micro:13px;
+
+  /* Space & shape */
+  --gutter:clamp(18px, 4vw, 56px);
+  --maxw:1240px;
+  --r-sm:8px;
+  --r-md:14px;
+  --r-lg:22px;
+  --shadow-float:0 18px 60px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.25);
+  --ring:0 0 0 3px rgba(95,220,211,.45);
+
+  /* Motion */
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --t-fast:160ms;
+  --t-med:320ms;
+  --t-slow:700ms;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+:root[data-motion=reduced] *, :root[data-motion=reduced] *::before, :root[data-motion=reduced] *::after{animation:none!important;transition:none!important}

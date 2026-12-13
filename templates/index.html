@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verybiggis</title>
+<meta name="description" content="verybiggis: a live national map where SubQ Savant reads 3.8 million tokens of GeoAmCan public data in one pass and maps what it finds. Powered by GeoAmCan and SubQ.">
+<meta name="theme-color" content="#08111f">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="manifest" href="/static/icons/site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="verybiggis">
+<meta property="og:title" content="verybiggis: SubQ Savant reads all of America at once">
+<meta property="og:description" content="A live national map. Every question sends 3.8 million tokens of GeoAmCan public data to SubQ Savant in one pass: every county, census tract, hospital and power plant.">
+<meta property="og:url" content="https://verybiggis.com/">
+<meta property="og:image" content="https://verybiggis.com/static/shots/hero-og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="image" href="/static/shots/hero.webp" fetchpriority="high">
+<!-- Fetch the app's core modules and the county shapes in parallel with the mapping libraries -->
+<link rel="modulepreload" href="{{ url_for('static', filename='js/main.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/App.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/lib/preact.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/state/store.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/state/actions.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/state/story.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/services/geoamcan.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/data/model.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/data/topics.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/pages/Workspace.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/pages/Home.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/components/map/MapView.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/components/map/layers.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/components/research/PublicStage.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='js/components/research/AskPanel.js') }}">
+<link rel="modulepreload" href="{{ url_for('static', filename='vendor/htm-preact-standalone.mjs') }}">
+<link rel="preload" as="fetch" crossorigin href="{{ url_for('static', filename='data/us-counties-10m.json') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre-gl-4.7.1.css') }}">
+{% include "_design_css.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/live.css') }}">
+</head>
+<body>
+<div id="app">
+  <div class="boot" id="boot">
+    <div class="boot-mark" aria-hidden="true"><span></span></div>
+    <p class="boot-name">verybig<b>gis</b></p>
+    <p class="boot-line">See what’s missing. Imagine what’s possible.</p>
+    <p class="boot-pb">Powered by GeoAmCan × SubQ</p>
+    <p class="boot-status" id="boot-status">Loading the map of America…</p>
+  </div>
+</div>
+<script>window.VERYBIGGIS_CONFIG = {{ frontend_config|tojson }};</script>
+<!-- Mapping + geo libraries (vendored, no external requests) -->
+<script defer src="{{ url_for('static', filename='vendor/d3-array.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/d3-geo.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/topojson-client.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/maplibre-gl-4.7.1.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/deck.gl-9.0.38.min.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

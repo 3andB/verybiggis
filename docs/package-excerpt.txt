@@ -1,0 +1,165 @@
+VeryBigGIS context package: EXCERPT
+
+This file shows the exact format of the long-context package that SubQ Savant receives.
+The full national package is 6,800,308 characters; SubQ measured 3,820,852 prompt tokens for the
+largest request that carried it. Only the first 3 data rows of each
+table are reproduced here. Values come from U.S. federal public sources (CDC/ATSDR, HRSA, CMS, Census,
+BLS, BEA, FHFA, EIA, USGS, LBNL, EPA, FEMA, NOAA, NCES, USAspending, CDFI Fund) delivered through the
+GeoAmCan API (api.geoamcan.com). This excerpt is not a dataset and is not complete.
+
+====================================================================================================
+
+# verybiggis national community context package (healthcare, economy, housing, energy, environment, education, resilience, public investment)
+
+## Methodology and provenance
+Snapshot 5, built 2026-12-12 from GeoAmCan (api.geoamcan.com).
+Derived indicator formulas:
+- providers: Primary-care physicians (AHRF phys_nf_prim_care_pc_exc_rsdt_23, MD+DO, non-federal, patient care, excl. residents) per 10,000 residents (AHRF popn_est_24).
+- drive: Straight-line miles from the county's Census internal point (2024 Gazetteer) to the nearest CMS-listed hospital reporting Emergency Services = Yes. Not a road drive time.
+- share65: CDC/ATSDR SVI 2022 EP_AGE65 (% of residents aged 65+, ACS 2018-2022).
+- poverty: CDC/ATSDR SVI 2022 EP_POV150 (% of residents below 150% of the poverty line).
+- uninsured: CDC/ATSDR SVI 2022 EP_UNINSUR (% civilian non-institutionalized uninsured).
+- density: SVI E_TOTPOP / AREA_SQMI.
+- shortage: Healthcare access gap index 0-100 (verybiggis composite): national percentile ranks, weighted 30% low primary-care physician supply, 25% distance to an emergency hospital, 15% uninsured share, 15% SVI overall rank, 15% HRSA primary-care HPSA (whole county = 1, part = 0.5). Higher = larger gap.
+- hpsa codes: AHRF HPSA codes: 0 = not designated, 1 = whole county, 2 = part of county.
+- econDistress: Economic distress index 0-100 (verybiggis composite): national percentile ranks, weighted 25% unemployment rate (LAUS latest annual), 25% low per-capita personal income (BEA), 20% poverty rate (ACS 2020-2024), 15% one-year job decline (QCEW), 15% population decline 2020-2025 (Census estimates). Higher = more distress.
+- housingPressure: Housing pressure index 0-100 (verybiggis composite): national percentile ranks, weighted 35% share of renters paying 30%+ of income, 25% rent-to-income (12 x median gross rent / median household income), 20% five-year house price growth (FHFA), 20% few new homes permitted per 1,000 residents. Higher = more pressure.
+- unemployment: BLS LAUS annual average unemployment rate, latest year.
+- jobGrowth: BLS QCEW change in average annual employment vs the prior year, all ownerships (%).
+- income: ACS 2020-2024 median household income (B19013), dollars.
+- housingBurden: ACS 2020-2024 share of renter households paying 30% or more of income on gross rent (B25070).
+- homeValue: ACS 2020-2024 median value of owner-occupied homes (B25077), dollars.
+- hpiGrowth5: FHFA county house price index, change over the latest five years (%).
+- permitsPer1k: Census Building Permits Survey housing units authorized in the latest year per 1,000 residents.
+- energyTransition: Energy transition index 0-100 (verybiggis composite): national percentile ranks, weighted 35% clean share of operating capacity (solar, wind, hydro, geothermal, nuclear, storage; EIA-860M), 25% active interconnection-queue MW per 1,000 residents (LBNL), 20% planned new capacity per 1,000 residents (EIA-860M planned units), 20% retired fossil capacity (EIA-860M). Higher = faster transition.
+- cleanShare: Share of operating generating capacity (MW) from solar, wind, hydro, geothermal, nuclear and storage (EIA-860M).
+- energyPer1k: Operating generating capacity (MW) per 1,000 residents (EIA-860M, ACS population).
+- queueMW: MW requested by active interconnection-queue projects in the county (LBNL, through 2025).
+- envBurden: Environmental burden index 0-100 (verybiggis composite): national percentile ranks, weighted 30% TRI 2024 toxic releases (pounds) per 1,000 residents, 25% unhealthy air-quality days (EPA AirData 2025, monitored counties only), 25% Superfund NPL sites (final or proposed), 20% EPA brownfield properties per 10,000 residents. Higher = heavier burden.
+- unhealthyDays: Days in 2025 with AQI unhealthy for sensitive groups or worse (EPA AirData; monitored counties).
+- toxicLbsPer1k: Pounds of toxic chemicals released in 2024 by TRI-reporting facilities, per 1,000 residents.
+- superfundNPL: EPA Superfund sites on (or proposed for) the National Priorities List in the county.
+- brownfields: EPA ACRES brownfield properties in the county (assessed or cleaned up with EPA grants).
+- eduGap: Education opportunity gap index 0-100 (verybiggis composite): national percentile ranks, weighted 30% low share of adults 25+ with a bachelor's degree, 20% adults without a high-school diploma (ACS B15003), 25% child poverty (ACS B17001, under 18), 15% households without internet (CDC SVI), 10% no college or postsecondary campus in the county (NCES). Higher = wider gap.
+- bachelorsPlus: Share of adults 25+ with a bachelor's degree or higher (ACS 2020-2024, B15003).
+- noHSDiploma: Share of adults 25+ without a high-school diploma or equivalent (ACS 2020-2024, B15003).
+- childPoverty: Share of children under 18 below the poverty line (ACS 2020-2024, B17001).
+- colleges: NCES postsecondary institutions located in the county (2025-26).
+- resilienceRisk: Climate & disaster risk index 0-100 (verybiggis composite): national percentile ranks, weighted 30% FEMA National Risk Index score, 20% expected annual loss per resident (NRI), 20% low FEMA community resilience score, 15% NOAA storm property + crop damage 2021-2025 per resident, 15% CDC social vulnerability. Higher = more risk with less capacity to recover.
+- nriRisk: FEMA National Risk Index composite risk score 0-100 (national percentile, December 2025).
+- ealPerCap: FEMA NRI expected annual loss from 18 natural hazards (buildings, agriculture, population equivalence) per resident, $.
+- nriResilience: FEMA NRI community resilience score 0-100 (HVRI BRIC; higher = more resilient).
+- stormDamage5y: NOAA Storm Events reported property + crop damage 2021-2025 (nominal $; county-coded events only).
+- investGap: Public investment gap index 0-100 (verybiggis composite): national percentile ranks, weighted 25% economic distress, 15% CDC social vulnerability, 15% healthcare access gap (need) and 30% low federal grant dollars per resident (USAspending FY2025, place of performance), 15% low New Markets Tax Credit investment per resident (2003-2023). Higher = high need, little investment. Note: state agencies often report grants at the capital, which inflates state-capital counties.
+- investPerCap: Federal grant obligations FY2025 per resident by place of performance (USAspending), $.
+- nmtcPerCap: New Markets Tax Credit qualified investment 2003-2023 per resident (CDFI Fund), $.
+- ozTracts2027: Census tracts designated Opportunity Zones for 2027-2036 (Opportunity Zones 2.0).
+Dataset releases:
+- census-gazetteer: 2024 Gazetteer counties
+- cdc-svi: 2022; official US and separate Puerto Rico rankings parser v1 job 131
+- hrsa-ahrf: Recent baseline 7fb835f35829f316
+- cms-care-facilities: CMS care November 2026 ffa9d1348fbe4c70
+- hrsa-health-centers: HRSA sites 2026-11-20 revision 9ebcf3f2e4ed
+Dataset keys you may cite in datasets_used: cdc-svi, hrsa-ahrf, hrsa-hpsa, cms-hospitals, cms-nursing-homes, hrsa-health-centers, census-gazetteer, bls-laus, bls-qcew, bea-income, acs, fhfa-hpi, census-permits, census-pep, verybiggis-derived, eia-860m, lbnl-interconnection-queues, usgs-wind-turbines, usgs-solar-arrays, epa, epa-superfund, epa-brownfields
+
+## Column legend
+counties: fips=5-digit county FIPS (use these exact codes in answers); pop=residents (ACS 2018-22); density=people/sq mi;
+pct65=% aged 65+; pov150=% below 150% of poverty; unins=% uninsured; noveh=% households without a vehicle; disab=% with a disability;
+noint=% households without internet; limeng=% limited English; minority=% racial/ethnic minority;
+svi*=CDC SVI percentile ranks 0-1 (overall, socioeconomic, household, minority/language, housing/transportation), higher = more vulnerable;
+pcp=primary-care physicians (AHRF 2023); pcp10k=per 10,000 residents; np/np10k=nurse practitioners (2024) and per 10k; pa=physician assistants;
+dent=dentists; psych=psychiatrists; hosp=hospitals (AHRF 2023); hospbeds=hospital beds; stgh=short-term general hospitals; rhc=rural health clinics;
+nf=nursing facilities; fqhc=HRSA health-center service sites in county; hpsa_pc/hpsa_dent/hpsa_mh=HRSA shortage designation 0 none, 1 whole county, 2 part;
+rucc=USDA rural-urban continuum code 1 (large metro) .. 9 (most rural); er_mi=straight-line miles from county internal point to nearest hospital with an emergency department;
+gap=verybiggis healthcare access-gap index 0-100 (higher = larger gap; see methodology).
+Economy: unemp=unemployment rate % (BLS LAUS, latest annual); jobchg=% change in jobs vs prior year (BLS QCEW);
+medinc=median household income $ (ACS 2020-24); pcinc=per-capita personal income $ (BEA); pov100=% below the poverty line (ACS);
+popchg=% population change 2020-2025 (Census estimates); distress=verybiggis economic distress index 0-100 (higher = more distress).
+Housing: rentburden=% of renter households paying 30%+ of income on rent; rent2inc=12 x median rent / median household income %;
+homeval=median home value $; rent=median gross rent $/month; hpi5=% home price change over 5 years (FHFA);
+permits1k=new housing units permitted per 1,000 residents (latest year); vacant=% of homes vacant; renters=% of households renting;
+pressure=verybiggis housing pressure index 0-100 (higher = more pressure).
+Energy (EIA-860M Oct 2026, LBNL queues 2025, USGS wind/solar): en_mw=operating generating capacity MW; en_mw1k=operating MW per 1,000
+residents; clean=% of operating MW from solar/wind/hydro/geothermal/nuclear/storage; fossil_mw=operating coal/gas/oil MW;
+plan_mw=planned new MW; ret_mw=retired fossil MW; q_n/q_mw=active interconnection-queue requests and requested MW;
+turbines=wind turbines; solar_mw=large solar array MW; transition=verybiggis energy transition index 0-100 (higher = faster).
+Environment (EPA): aqi=median AQI 2025; bad_air=days unhealthy for sensitive groups or worse 2025; pm25d/o3d=days PM2.5/ozone was the
+main pollutant (AirData covers monitored counties only; blank = no monitor); tri_lbs=pounds of toxic releases reported to TRI 2024;
+tri_lbs1k=per 1,000 residents; tri_fac=TRI facilities; pfas_fac=TRI facilities reporting a PFAS chemical; npl=Superfund sites final or
+proposed on the National Priorities List; sf_all=all listed Superfund sites; bf=EPA ACRES brownfield properties; bf_ready=ready for reuse;
+env=verybiggis environmental burden index 0-100 (higher = heavier burden).
+Education: ba=% adults 25+ with a bachelor's or higher; nohs=% adults 25+ without a high-school diploma (ACS 2020-2024 B15003);
+kidpov=% children under 18 in poverty (ACS B17001); k12=NCES public K-12 schools 2024-25; colleges=NCES postsecondary campuses 2025-26;
+edugap=verybiggis education opportunity gap index 0-100 (higher = wider gap).
+Resilience: nri=FEMA National Risk Index score 0-100 (Dec 2025); eal_pc=NRI expected annual natural-hazard loss per resident $;
+resl=NRI community resilience score 0-100 (higher = more resilient); storm_n/storm_usd/storm_dead=
+NOAA storm events, property+crop damage $ and deaths 2021-2025; risk=verybiggis climate & disaster risk index 0-100 (higher = more risk, less capacity).
+Investment: grants_pc=federal grant obligations FY2025 per resident by place of performance (USAspending; state agencies often report at the
+capital, inflating capital counties); loans_pc=federal loan face value FY2025 per resident; nmtc=New Markets Tax Credit
+investment $ 2003-2023; oz27=Opportunity Zone 2.0 tracts 2027-2036; invgap=verybiggis public investment gap index 0-100 (higher = high need, little investment).
+Blank = not reported or not yet built.
+hospitals: type ACUTE/CAH(critical access)/PSYCH/CHILD/VA/DOD/REH(rural emergency hospital); er=Y if emergency services; beds=certified beds; rating=CMS overall stars 1-5.
+nursing_homes: beds=certified beds; rating=CMS overall stars 1-5. health_centers: HRSA FQHC / look-alike service delivery sites.
+contaminated_sites: every EPA Superfund site with a published location; kind npl=on or proposed for the NPL, sf=other listed site.
+power_plants: EIA plants >=1 MW; tech=main technology by MW; mw=nameplate MW; status=operating or planned.
+tracts: grouped under lines '@<5-digit county fips>'; each row's 'tract' is the 6-digit tract code (full geoid = county fips + tract);
+pct65/pov150/unins/noveh are whole-number percentages; svi = overall SVI percentile 0-1 (2 decimals).
+relationships: Spearman rank correlation between two county indicators (column names as in the counties table), nationally and within each Census region; -1..1, |rho| < 0.1 negligible, 0.1-0.3 weak, 0.3-0.5 moderate, > 0.5 strong. National rows also count counties above/below the national median on each: hi_hi = above on both, hi_lo = above on the first only, lo_hi = above on the second only, lo_lo = below on both. These describe association across counties, not cause and effect.
+
+## counties (3,144 rows; first 3 shown)
+fips,county,st,pop,density,pct65,pov150,unins,noveh,disab,noint,limeng,minority,svi,svi_se,svi_hh,svi_ml,svi_ht,pcp,pcp10k,np,np10k,pa,dent,psych,hosp,hospbeds,stgh,rhc,nf,fqhc,hpsa_pc,hpsa_dent,hpsa_mh,rucc,er_mi,gap,unemp,jobchg,medinc,pcinc,pov100,popchg,distress,rentburden,rent2inc,homeval,rent,hpi5,permits1k,vacant,renters,pressure,en_mw,en_mw1k,clean,fossil_mw,plan_mw,ret_mw,q_n,q_mw,turbines,solar_mw,transition,aqi,bad_air,pm25d,o3d,tri_lbs,tri_lbs1k,tri_fac,pfas_fac,npl,sf_all,bf,bf_ready,env,ba,nohs,kidpov,k12,colleges,edugap,nri,eal_pc,resl,storm_n,storm_usd,storm_dead,risk,grants_pc,loans_pc,nmtc,oz27,invgap
+01001,Autauga County,AL,58761,98.8,15.6,20.2,7.4,4,16.4,10.9,0.4,27.4,0.27,0.24,0.37,0.64,0.24,22,3.6,30,4.9,6,17,1,1,71,1,0,0,1,1,2,1,2,12.3,58.4,2.7,4.8,72481,55710,11.3,5.1,26,34.6,20.9,207200,1263,47.4,0.36,8.5,22.9,39,3342.3,56.9,2.5,3170.5,0,0,4,478,0,0,25.2,,,,,2894400,49257.2,2,0,0,0,5,0,50.5,29.1,8.7,14.9,16,0,33.6,57.6,336.2,55.1,35,0,7,34,121,1,7701500,1,45.9
+01003,Baldwin County,AL,233420,146.8,21.2,18.3,9.3,2.3,13.9,10.9,0.8,17.7,0.35,0.34,0.29,0.49,0.43,172,6.6,231,8.8,55,128,11,4,546,3,0,0,5,2,0,1,3,12.9,44.9,2.7,3.3,78775,63905,10.1,14.8,16.4,47.2,19.4,316900,1277,56,0.81,25.5,22.4,54.1,0,0,,0,0,0,3,459,0,0,22.6,42,0,219,136,49529,212.2,14,0,0,1,19,11,22.8,33.7,8.2,14,50,3,24.3,96.7,1017,93,166,570000,0,57.2,981,12,87999460,3,21
+01005,Barbour County,AL,24877,28.1,19.8,37.7,10.7,11.7,18.1,31.8,2,55.4,0.99,0.94,0.94,0.89,1,7,2.9,23,9.4,1,8,1,1,47,1,2,0,2,1,2,1,6,14.6,77.6,4.3,-0.3,46042,44906,21.4,-1.4,77.3,36.6,17.9,112900,688,25.4,0,22.4,31.8,43.6,0,0,,0,0,0,0,0,0,0,,,,,,162418,6528.8,7,0,0,0,0,0,31.5,10.6,21.9,31.9,9,0,90.5,48.1,358.7,11.2,30,1000,0,51.7,599,6,0,1,78.6
+[... remaining rows omitted ...]
+
+## relationships (950 rows; first 3 shown)
+pair,scope,spearman_rho,n_counties,hi_hi,hi_lo,lo_hi,lo_lo
+gap~pcp10k,national,-0.745,3135,337,1225,1229,344
+gap~pcp10k,Northeast,-0.684,209,,,,
+gap~pcp10k,Midwest,-0.764,1055,,,,
+[... remaining rows omitted ...]
+
+## hospitals (5,370 rows; first 3 shown)
+ccn,name,city,st,county_fips,type,er,beds,rating,lon,lat
+02013F,673rd Medical Group (Joint Base Elmendorf-Richardson),JBER,AK,,DOD,Y,,,-149.8,61.2
+020026,ALASKA NATIVE MEDICAL CENTER,ANCHORAGE,AK,02020,ACUTE,Y,167,2,-149.8,61.2
+024002,ALASKA PSYCHIATRIC INSTITUTE,ANCHORAGE,AK,02020,PSYCH,N,95,,-149.8,61.2
+[... remaining rows omitted ...]
+
+## health_centers (17,813 rows; first 3 shown)
+name,county_fips,lon,lat
+ADAK CLINIC,02016,-176.6,51.9
+ALAKANUK CLINIC,02158,-163.9,62.7
+ALATNA HEALTH CLINIC,02290,-152.7,66.6
+[... remaining rows omitted ...]
+
+## nursing_homes (14,676 rows; first 3 shown)
+name,city,st,beds,rating,lon,lat
+CENTENNIAL POST ACUTE,ANCHORAGE,AK,102,1,-149.7,61.2
+CORDOVA COMMUNITY MED LTC,CORDOVA,AK,10,2,-145.8,60.5
+Denali Center,FAIRBANKS,AK,71,4,-147.7,64.8
+[... remaining rows omitted ...]
+
+## power_plants (15,249 rows; first 3 shown)
+plant,name,county_fips,tech,mw,status,lon,lat
+6163,Grand Coulee,53025,hydro,6809,operating,-119,48
+649,Vogtle,13033,nuclear,4658,operating,-81.8,33.1
+56407,West County Energy Center,12099,natural_gas,4263,operating,-80.4,26.7
+[... remaining rows omitted ...]
+
+## contaminated_sites (1,870 rows; first 3 shown)
+kind,name,county_fips,status,lon,lat
+npl,35TH AVENUE,01073,Proposed for NPL,-86.8,33.6
+npl,AMERICAN BRASS INC.,01067,Currently on the Final NPL,-85.4,31.3
+npl,TRIANA/TENNESSEE RIVER,01103,Currently on the Final NPL,-86.7,34.6
+[... remaining rows omitted ...]
+
+## tracts (84,120 rows; first 3 shown)
+tract,pop,pct65,pov150,unins,noveh,svi
+@01001
+020100,1865,20,22,8,5,0.36
+020200,1861,16,14,8,8,0.42
+020300,3492,14,22,5,4,0.48
+[... remaining rows omitted ...]
+

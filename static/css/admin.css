@@ -1,0 +1,62 @@
+/* Admin-only rules. Colours, type and spacing come from tokens.css; buttons,
+   fields, logo and topnav from components.css. */
+.admin-main{padding-block:36px 72px}
+.admin h1{font-size:var(--fs-h3);margin-bottom:20px}
+.admin h2{font-size:20px;margin-bottom:12px}
+.admin a:not(.btn){color:var(--accent);text-decoration:none}
+.admin a:not(.btn):hover{text-decoration:underline}
+.admin .topnav a{color:inherit}
+.admin .topnav-links a{color:var(--ink-soft)}
+.admin-badge{margin-left:10px;padding:3px 9px;border-radius:999px;font-size:var(--fs-micro);font-weight:600;
+  color:var(--ink-mute);border:1px solid var(--line-strong);vertical-align:middle}
+.topnav-brand{display:inline-flex;align-items:center}
+
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86em;background:var(--bg-sunken);
+  padding:2px 6px;border-radius:6px;word-break:break-all}
+
+.card{background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-md);padding:24px 26px;margin-bottom:22px}
+.card.narrow{max-width:440px;margin:56px auto}
+.card > p + .btn, .card > p + a.btn{margin-top:16px}
+.stack{display:grid;gap:18px}
+.stack .btn{justify-self:start}
+.field textarea{border-radius:12px;border:1px solid var(--line-strong);background:rgba(5,11,22,.55);padding:12px 14px;
+  color:var(--ink);resize:vertical}
+.field textarea:focus{outline:none;border-color:var(--teal-400);box-shadow:var(--ring)}
+label.check{display:flex;gap:10px;align-items:center;font-size:var(--fs-ui)}
+label.check input{width:18px;height:18px;accent-color:var(--teal-400)}
+
+.drop{display:block;border:1.5px dashed var(--line-strong);border-radius:var(--r-md);padding:26px;text-align:center;
+  cursor:pointer;transition:border-color var(--t-fast)}
+.drop:hover{border-color:var(--accent)}
+.drop input{margin:0 auto 8px;font-size:var(--fs-small)}
+.drop span{display:block;color:var(--ink-mute);font-size:var(--fs-small)}
+
+.flash{padding:12px 16px;border-radius:var(--r-sm);margin-bottom:18px;border:1px solid;font-size:var(--fs-ui)}
+.flash.error{color:var(--rose-400);border-color:var(--rose-400);background:rgba(233,134,122,.08)}
+.flash.success{color:var(--teal-300);border-color:var(--teal-500);background:rgba(95,220,211,.08)}
+
+.stats{display:flex;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+.stat{background:var(--bg-raised);border:1px solid var(--line);border-radius:var(--r-md);padding:18px 24px;min-width:170px}
+.stat .num{display:block;font:500 34px/1.1 var(--font-display);color:var(--accent);font-variant-numeric:tabular-nums}
+.stat .lbl{color:var(--ink-mute);font-size:var(--fs-micro)}
+
+.admin table{width:100%;border-collapse:collapse;font-size:var(--fs-ui)}
+.admin th,.admin td{text-align:left;padding:11px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.admin th{color:var(--ink-mute);font-weight:500;font-size:var(--fs-micro);text-transform:uppercase;letter-spacing:.06em}
+td.actions{white-space:nowrap}
+td.actions > *{margin-right:14px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;
+  background:rgba(95,220,211,.12);color:var(--accent);margin-left:6px}
+.tag.danger{background:rgba(233,134,122,.14);color:var(--rose-400)}
+.meta{display:grid;grid-template-columns:130px 1fr;gap:10px 18px;margin:0 0 20px;font-size:var(--fs-ui)}
+.meta dt{color:var(--ink-mute)}
+.meta dd{margin:0}
+.muted{color:var(--ink-mute)}
+.small{font-size:12px}
+ul.plain{list-style:none;padding:0;margin:0}
+ul.plain li{padding:7px 0;border-bottom:1px solid var(--line)}
+ul.plain li:last-child{border-bottom:0}
+form.inline{display:inline;margin:0}
+button.link{background:none;border:0;padding:0;color:var(--ink-soft);font:inherit;cursor:pointer}
+button.link:hover{color:var(--ink)}
+button.link.danger{color:var(--rose-400)}

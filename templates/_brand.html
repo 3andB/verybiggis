@@ -1,0 +1,23 @@
+{# Server-side twins of Logo / PoweredBy in static/js/components/ui/Icon.js — keep in sync. #}
+{% macro logo(size=28, with_name=true) -%}
+<span class="logo">
+  <svg class="logo-mark" width="{{ size }}" height="{{ size }}" viewBox="0 0 32 32" aria-hidden="true">
+    <circle cx="16" cy="16" r="14.5" fill="none" stroke="var(--teal-400)" stroke-width="1.6"/>
+    <circle cx="16" cy="16" r="9.5" fill="none" stroke="var(--ivory-100)" stroke-width="1.1" opacity=".35"/>
+    <circle cx="16" cy="16" r="4.5" fill="none" stroke="var(--ivory-100)" stroke-width="1" opacity=".25"/>
+    <path class="logo-sweep" d="M16 16 L16 1.5 A14.5 14.5 0 0 1 28.6 8.8 Z" fill="var(--teal-400)" opacity=".28"/>
+    <circle cx="21.5" cy="9.5" r="2.4" fill="var(--amber-400)"/>
+    <circle cx="16" cy="16" r="1.6" fill="var(--ivory-100)"/>
+  </svg>
+  {% if with_name %}<span class="logo-name">verybig<b>gis</b></span>{% endif %}
+</span>
+{%- endmacro %}
+
+{% macro powered_by(variant='pill') -%}
+<span class="powered-by is-{{ variant }}">
+  <span class="pb-label">Powered by</span>
+  <span class="pb-brand"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c2.6 2.7 3.8 5.7 3.8 9s-1.2 6.3-3.8 9c-2.6-2.7-3.8-5.7-3.8-9S9.4 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>GeoAmCan</span>
+  <span class="pb-x" aria-hidden="true">×</span>
+  <span class="pb-brand is-subq"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="19" cy="16" r="2.6" fill="currentColor"/></svg>SubQ</span>
+</span>
+{%- endmacro %}

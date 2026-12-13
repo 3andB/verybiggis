@@ -1,0 +1,74 @@
+[
+ {
+  "topic": "healthcare",
+  "question": "Inside counties that look fine on averages, which census tracts are the most socially vulnerable while sitting farthest from any hospital emergency department or health center? Where are these hidden pockets concentrated?"
+ },
+ {
+  "topic": "healthcare",
+  "question": "If every hospital with fewer than 25 beds in a county that already has a primary-care shortage closed, which counties would lose their only emergency department? How many residents over 65, without a vehicle, or in high disaster-risk areas would be stranded?"
+ },
+ {
+  "topic": "economy",
+  "question": "Find positive deviant counties: places whose poverty, education and rurality predict economic distress, but that are doing far better than their look-alikes. What do they share in healthcare, internet access, energy and federal investment?"
+ },
+ {
+  "topic": "economy",
+  "question": "Which counties are one shock away from crisis: economically distressed, highly exposed to natural hazards, and dependent on fossil-fuel plants that are retiring? How many people live in them?"
+ },
+ {
+  "topic": "housing",
+  "question": "Where are home prices rising fastest in counties with high expected disaster losses and low resilience, so that people are buying into risk? Who lives in their most vulnerable census tracts?"
+ },
+ {
+  "topic": "housing",
+  "question": "Which fast-growing counties combine heavy rent burden, too little new building and thin healthcare capacity, so that growth is outrunning both housing and care?"
+ },
+ {
+  "topic": "energy",
+  "question": "Where would the planned solar, wind and storage projects waiting to connect to the grid land in economically distressed counties, and where is the queue empty despite high need and federal investment gaps?"
+ },
+ {
+  "topic": "energy",
+  "question": "Which coal and gas plant counties have the weakest safety nets (low college attainment, high child poverty, few health resources), making a plant retirement hardest to absorb?"
+ },
+ {
+  "topic": "environment",
+  "question": "Where do toxic releases, Superfund sites and unhealthy air fall on the same areas as the most vulnerable census tracts? Which of those places also lack nearby health care?"
+ },
+ {
+  "topic": "environment",
+  "question": "Which contaminated sites (Superfund and reuse-ready brownfields) sit in counties with housing shortages and new Opportunity Zones, where cleanup could unlock housing and investment at once?"
+ },
+ {
+  "topic": "education",
+  "question": "Where do education gaps, internet gaps and health-professional shortages reinforce each other across whole regions, not just single counties? Which regional clusters stand out?"
+ },
+ {
+  "topic": "education",
+  "question": "Which counties with high child poverty and low college attainment receive the least federal grant and New Markets investment per resident, and which comparable counties received much more?"
+ },
+ {
+  "topic": "resilience",
+  "question": "If a major disaster hit each of the 25 highest-risk counties, how many residents are over 65, disabled, without a vehicle, or in primary-care or mental-health shortage areas, and how far is the nearest hospital emergency department?"
+ },
+ {
+  "topic": "resilience",
+  "question": "Where have storm losses since 2021 been heaviest relative to income, and which of those places also face rising home prices and rent burden, a sign of climate-driven housing stress?"
+ },
+ {
+  "topic": "investment",
+  "question": "Build a ranked shortlist of 20 counties where one federal dollar would do the most, weighing health access gaps, economic distress, education gaps, disaster risk and current federal funding per resident. Explain the trade-off behind each pick."
+ },
+ {
+  "topic": "investment",
+  "question": "Which counties already receive large federal grants per resident, yet still rank among the worst for health access, education and economic distress, where money is arriving but outcomes are not?"
+ },
+ {
+  "topic": "housing",
+  "question": "Where have home prices outrun local incomes the most over the past five years, and which residents are most squeezed?"
+ },
+ {
+  "topic": "environment",
+  "question": "Where is contaminated land (Superfund sites and brownfields) concentrated in fast-growing counties that are short on housing?"
+ }
+]

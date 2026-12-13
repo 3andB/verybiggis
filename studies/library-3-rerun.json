@@ -1,0 +1,10 @@
+[
+ {
+  "topic": "resilience",
+  "question": "For the 25 counties with the highest climate and disaster risk, how many residents are over 65, disabled or without a vehicle, which are primary-care or mental-health shortage areas, and how far is each from the nearest hospital emergency department?"
+ },
+ {
+  "topic": "investment",
+  "question": "Rank the 20 counties where an extra federal dollar would do the most good, weighing healthcare access gaps, economic distress, education gaps, disaster risk and current federal funding per resident, and explain the trade-off behind each pick."
+ }
+]
