@@ -325,14 +325,20 @@ export async function gotoAnalysis(dir) {
     const cur = app.get().mapAnalysis?.id;
     at.i = at.list.findIndex(r => r.id === cur); // -1 when nothing on the map: ▶ older lands on the newest
   }
+  // Older past the oldest (or newer past the newest) loops around: the library is a circle.
+  const loadRest = async () => {
+    while (at.more) {
+      try {
+        const d = await api(`/public/results?limit=50&before=${at.list[at.list.length - 1].id}`);
+        at = { ...at, list: [...at.list, ...(d.items || [])], more: !!d.next_before };
+      } catch { break; }
+    }
+  };
   let k = at.i + (dir > 0 ? 1 : dir < 0 ? -1 : 0);   // dir>0 = older (further down the list)
-  if (k >= at.list.length && at.list.length) {
-    try {
-      const d = await api(`/public/results?limit=30&before=${at.list[at.list.length - 1].id}`);
-      if (d.items?.length) at = { ...at, list: [...at.list, ...d.items] };
-    } catch { /* stay at the end */ }
-  }
-  k = Math.max(0, Math.min(at.list.length - 1, k));
+  if (k >= at.list.length || k < 0) await loadRest();  // need the whole list to know the end
+  const n = at.list.length;
+  if (!n) return;
+  k = ((k % n) + n) % n;                                // past the last → #1; before #1 → the last
   app.set({ analysisTour: { ...at, i: k }, factTour: app.get().factTour && { ...app.get().factTour, playing: false } });
   clearTimeout(factTimer);
   try { playStory(await fetchPublicResult(at.list[k].id), { show: true }); } catch { toast('Could not load that analysis', 'warn'); }

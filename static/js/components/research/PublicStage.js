@@ -130,7 +130,7 @@ export function TitleBar({ topicName }) {
       <div class="tb-nav" role="group" aria-label="Step through SubQ analyses">
         <button class="icon-btn" aria-label="Older analysis" title="Older analysis" onClick=${olderAnalysis}><${Icon} name="chevL" size=${18} /></button>
         <button class="icon-btn" aria-label=${story?.playing ? 'Pause the replay' : 'Play the replay'} onClick=${playPause}><${Icon} name=${story?.playing ? 'pause' : 'play'} size=${16} /></button>
-        <button class="icon-btn" aria-label="Newer analysis" title="Newer analysis" disabled=${pos === 0 && !!ma} onClick=${newerAnalysis}><${Icon} name="chevR" size=${18} /></button>
+        <button class="icon-btn" aria-label="Newer analysis" title="Newer analysis" onClick=${newerAnalysis}><${Icon} name="chevR" size=${18} /></button>
       </div>
     </div>
     ${now && html`<button class="tb-live hl-live" onClick=${() => openModal('subq', { tab: 'now' })} title="Watch the live analysis">
