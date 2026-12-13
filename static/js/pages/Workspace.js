@@ -76,6 +76,7 @@ export function Workspace() {
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
     if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));
     if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));   // on top of the data, under outlines and labels
+    if (s.layers.pulse === false && s.highlights.length) out.push(outlineLayer({ geo: geo.geo, fips: s.highlights, color: [255, 200, 100], width: s.highlights.length > 40 ? 1.2 : 2.2, id: 'finding-outline' }));   // steady outline when the pulse is off
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
     if (s.layers.labels) out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
@@ -107,8 +108,8 @@ export function Workspace() {
   // Highlighted places (facts, findings, replays) pulse and are named on the map.
   useEffect(() => {
     if (!api) return;
-    api.setPulse(s.highlights.length ? makePulse({ geo: geo.geo, model, fips: s.highlights }) : null);
-  }, [api, s.highlights, model]);
+    api.setPulse(s.highlights.length && s.layers.pulse !== false ? makePulse({ geo: geo.geo, model, fips: s.highlights }) : null);
+  }, [api, s.highlights, model, s.layers.pulse]);
   useEffect(() => () => mapApi.current?.setPulse?.(null), []);
 
   // Entering or leaving full screen re-centres on what is selected, once the map has its new size.

@@ -82,16 +82,20 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
 
 // ---- Pulsing highlight: built once per set of counties, then animated by changing uniforms only (cheap per frame).
 export const RADAR = [110, 225, 255, 255];
+// Always drawn over the map (deck.gl 9 uses depthCompare; depthTest is the older WebGL name).
+const ON_TOP = { depthTest: false, depthCompare: 'always', depthWriteEnabled: false };
 export function makePulse({ geo, model, fips }) {
   const set = new Set(fips.filter(Boolean));
   const feats = geo.countiesFC.features.filter(f => set.has(f.id));
   if (!feats.length) return null;
   const few = feats.length <= 12;
-  const pts = few ? feats.map(f => model.byFips.get(f.id)).filter(Boolean) : [];
+  // Radar rings on every county of a small finding, or on the 8 most-populous counties of a large one.
+  const all = feats.map(f => model.byFips.get(f.id)).filter(Boolean);
+  const pts = few ? all : [...all].sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 8);
   const names = feats.length <= 6 ? pts.map(c => ({ position: [c.lon, c.lat], text: `${c.name}${/county|parish|borough|city|census area|municipio/i.test(c.name) ? '' : ' County'}, ${c.st}`, offset: [0, -30] })) : [];
-  const fill = { data: feats, filled: true, stroked: false, getFillColor: [255, 190, 80, 255], parameters: { depthTest: false } };
+  const fill = { data: feats, filled: true, stroked: false, getFillColor: [255, 190, 80, 255], parameters: ON_TOP };
   const line = { data: feats, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: feats.length > 40 ? 1.2 : 2.4,
-    getLineColor: [255, 214, 130, 255], parameters: { depthTest: false } };
+    getLineColor: [255, 214, 130, 255], parameters: ON_TOP };
   const label = names.length ? labelLayer({ items: names, id: 'pulse-labels', size: 15, color: [255, 236, 200, 255] }) : null;
   const PERIOD = 2400;
   return t => {
@@ -100,12 +104,12 @@ export function makePulse({ geo, model, fips }) {
       new deck.GeoJsonLayer({ id: 'pulse-glow', ...fill, opacity: (few ? 0.18 : 0.1) + p * (few ? 0.34 : 0.18) }),
       new deck.GeoJsonLayer({ id: 'pulse-line', ...line, lineWidthScale: 1 + p * 1.2, opacity: 0.65 + p * 0.35 }),
     ];
-    if (few) {
+    if (pts.length) {
       for (let k = 0; k < 3; k++) {   // radar: three cyan rings, a third of a cycle apart, reaching ~140 px
         const r = ((t / (PERIOD * 1.4)) + k / 3) % 1;
-        out.push(new deck.ScatterplotLayer({ id: `pulse-ring-${k}`, data: pts, getPosition: c => [c.lon, c.lat], radiusUnits: 'pixels',
+        out.push(new deck.ScatterplotLayer({ id: `pulse-ring-${k}`, data: pts, getPosition: c => [c.lon, c.lat, 3000], radiusUnits: 'pixels', billboard: true,
           getRadius: 1, radiusScale: 10 + r * 130, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2.6 - r * 1.2,
-          getLineColor: RADAR, opacity: Math.pow(1 - r, 0.7) * 0.95, parameters: { depthTest: false } }));
+          getLineColor: RADAR, opacity: Math.pow(1 - r, 0.7) * 0.95, parameters: ON_TOP }));
       }
     }
     if (label) out.push(label);
@@ -124,7 +128,7 @@ export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, i
   }
   return new deck.GeoJsonLayer({
     id, data, stroked: true, filled: false, lineWidthUnits: 'pixels', getLineWidth: width, getLineColor: [...color, 255],
-    parameters: { depthTest: false }, updateTriggers: { getLineColor: color },
+    parameters: ON_TOP, updateTriggers: { getLineColor: color },
   });
 }
 
@@ -148,7 +152,7 @@ export function facilityLayer({ model, types, bbox, radius = 1 }) {
   return new deck.ScatterplotLayer({
     id: 'facilities', data, pickable: true, radiusUnits: 'pixels', getRadius: d => (d.type === 'hospital' ? 3.6 : 2.4) * radius,
     getPosition: d => [d.lon, d.lat], getFillColor: d => [...FACILITY_TYPES[d.type].color, 235], stroked: true,
-    getLineColor: [255, 255, 255, 170], lineWidthUnits: 'pixels', getLineWidth: 0.9, parameters: { depthTest: false },
+    getLineColor: [255, 255, 255, 170], lineWidthUnits: 'pixels', getLineWidth: 0.9, parameters: ON_TOP,
     updateTriggers: { getRadius: radius },
   });
 }
@@ -158,7 +162,7 @@ export function labelLayer({ items, id = 'labels', size = 13, color = [245, 240,
     id, data: items, getPosition: d => d.position, getText: d => d.text, getSize: size, sizeUnits: 'pixels',
     getColor: color, fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600, outlineWidth: 3, outlineColor: [5, 11, 22, 230],
     fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, characterSet: 'auto', getTextAnchor: 'middle', getAlignmentBaseline: 'center',
-    getPixelOffset: d => d.offset || [0, 0], parameters: { depthTest: false }, billboard: true,
+    getPixelOffset: d => d.offset || [0, 0], parameters: ON_TOP, billboard: true,
   });
 }
 
@@ -174,7 +178,7 @@ export function sitesLayer({ sites, categories, budgetKey, pulse = 0, fresh }) {
     new deck.ScatterplotLayer({
       id: 'site-rings', data: sites.filter(s => fresh?.has(s.key)), getPosition: d => [d.lon, d.lat], radiusUnits: 'pixels',
       getRadius: 6 + pulse * 22, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2,
-      getLineColor: d => [...colors[d.cat], Math.round(255 * (1 - pulse))], parameters: { depthTest: false }, updateTriggers: { getRadius: pulse, getLineColor: pulse },
+      getLineColor: d => [...colors[d.cat], Math.round(255 * (1 - pulse))], parameters: ON_TOP, updateTriggers: { getRadius: pulse, getLineColor: pulse },
     }),
   ];
 }
@@ -197,7 +201,7 @@ export function placeLabels({ geo, zoom }) {
     getSize: d => (d.small ? 9 : 10.5) * Math.min(1.8, Math.max(1, zoom / 3.6)), sizeUnits: 'pixels', characterSet: 'auto',
     getColor: [245, 240, 230, zoom > 6.5 ? 0 : 150], fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600,
     fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, outlineWidth: 4, outlineColor: [6, 14, 28, 220],
-    getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: { depthTest: false }, billboard: true,
+    getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: ON_TOP, billboard: true,
     updateTriggers: { getSize: zoom, getColor: zoom },
   })];
   if (zoom >= 4.6) {
@@ -205,11 +209,11 @@ export function placeLabels({ geo, zoom }) {
       id: 'city-labels', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000],
       getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: 'auto', getColor: [252, 236, 200, 215],
       fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: { sdf: true, fontSize: 64, buffer: 6 },
-      outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: { depthTest: false }, billboard: true,
+      outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: ON_TOP, billboard: true,
       updateTriggers: { getText: zoom },
     }), new deck.ScatterplotLayer({
       id: 'city-dots', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000], getRadius: 2.6,
-      radiusUnits: 'pixels', getFillColor: [252, 236, 200, 230], parameters: { depthTest: false },
+      radiusUnits: 'pixels', getFillColor: [252, 236, 200, 230], parameters: ON_TOP,
     }));
   }
   return out;
@@ -242,6 +246,6 @@ export function envLayer({ sites, zoom }) {
     getPosition: d => d.p, getFillColor: d => (d.k === 'npl' ? [235, 70, 70, 60] : col(d)), getLineColor: d => (d.k === 'npl' ? col(d) : [255, 255, 255, 150]),
     getLineWidth: d => (d.k === 'npl' ? 2 : 0.9),
     getRadius: d => z * (d.k === 'npl' ? 6 : d.k === 'tri' ? 2 + Math.min(8, Math.log10(1 + d.v) - 2) : d.k === 'sf' ? 3.5 : 2.2),
-    parameters: { depthTest: false }, updateTriggers: { getRadius: zoom },
+    parameters: ON_TOP, updateTriggers: { getRadius: zoom },
   });
 }

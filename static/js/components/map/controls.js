@@ -42,6 +42,7 @@ export const LAYER_DEFS = [
   { id: 'envsites', label: 'Superfund, brownfield & toxic-release sites', icon: 'leaf', topics: ['environment'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
   { id: 'labels', label: 'Place labels (states, cities)', icon: 'pin' },
+  { id: 'pulse', label: 'Pulse & radar rings on findings', icon: 'spark' },
   { id: 'terrain', label: 'Terrain relief (real elevation)', icon: 'mountain' },
 ];
 
@@ -112,8 +113,8 @@ export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, h
       <div class="mk-sec">
         <p class="mk-sub">Also on the map</p>
         <ul class="mk-list">
-          ${highlights > 0 && html`<${KeyRow} icon=${swatch([255, 190, 80], 'area')}><b>Amber glow</b> — the ${highlights === 1 ? 'county' : `${highlights.toLocaleString()} counties`} this finding is about</${KeyRow}>`}
-          ${highlights > 0 && highlights <= 12 && html`<${KeyRow} icon=${swatch(radar, 'ring')}><b>Cyan radar rings</b> — pinpoint the place the finding names</${KeyRow}>`}
+          ${highlights > 0 && html`<${KeyRow} icon=${swatch([255, 190, 80], layers.pulse ? 'area' : 'line')}><b>${layers.pulse ? 'Pulsing amber glow' : 'Amber outline'}</b> — the ${highlights === 1 ? 'county' : `${highlights.toLocaleString()} counties`} this finding is about; other counties are dimmed</${KeyRow}>`}
+          ${highlights > 0 && layers.pulse && html`<${KeyRow} icon=${swatch(radar, 'ring')}><b>Cyan radar rings</b> — pinpoint the place${highlights > 12 ? 's (largest by population)' : ''} the finding names</${KeyRow}>`}
           ${plants && html`<li class="mk-fuels"><span class="mk-row">${swatch(techColors.wind, 'col')}<span><b>Tall thin spikes = power plants</b> (EIA). Height = capacity in MW; colour = fuel; faint = planned, not yet built.</span></span>
             <span class="mk-chips">${FUEL_KEY.map(([k, l]) => html`<span>${swatch(techColors[k], 'col')}${l}</span>`)}</span></li>`}
           ${env && html`
