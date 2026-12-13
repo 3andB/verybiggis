@@ -55,6 +55,7 @@ export const app = createStore({
   mobileSheet: false,      // phones: chat sheet open
   // saved research + user
   saved: persist.get('saved', null),
+  shadeOpacity: persist.get('shadeOpacity', 0.65), // Overlays → Data shading opacity (0.15-1), default 65%
   user: persist.get('user', { name: 'Guest explorer', email: '', role: 'Curious citizen', guest: true }),
   prefs: persist.get('prefs', { reducedMotion: false, defaultTopic: 'explore', units: 'imperial' }),
   toast: null,

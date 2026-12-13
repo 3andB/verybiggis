@@ -19,7 +19,7 @@ import { CONFIG } from '../services/config.js';
 import { TOPICS, METRICS, topicById } from '../data/topics.js';
 import { FACILITY_TYPES, value, population } from '../data/model.js';
 import { formatMetric } from '../data/research.js';
-import { fmt } from '../lib/util.js';
+import { fmt, store as persist } from '../lib/util.js';
 
 const NAV = [...TOPICS.map(t => ({ id: t.id, label: t.name, icon: t.icon, href: t.id === 'explore' ? '#explore' : `#explore-${t.id}` })),
   { id: 'library', label: 'Library', icon: 'bookmark', href: '#library', sep: true }];
@@ -60,7 +60,7 @@ export function Workspace() {
   const layers = useMemo(() => {
     const out = [];
     const fade = s.layers.terrain ? 0.45 : s.layers.heatmap ? 0.45 : 1;
-    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1, highlights: s.highlights, selected: s.selected, compare: s.compareWith, bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1, highlights: s.highlights, selected: s.selected, compare: s.compareWith, bivar: s.bivar, reveal: s.reveal, fade: fade * s.shadeOpacity, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
     if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: cam.zoom < 5 ? 0.8 : 1.4 }));
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
     if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));
@@ -74,7 +74,7 @@ export function Workspace() {
     if (cc) labels.push({ position: [cc.lon, cc.lat, 4000], text: `${cc.name}, ${cc.st}`, offset: [0, -26] });
     if (labels.length) out.push(labelLayer({ items: labels, size: 14 }));
     return out;
-  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
+  }, [s.shadeOpacity, s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
 
   const onClick = info => {
     if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
@@ -127,6 +127,7 @@ export function Workspace() {
 
   const panelOpen = s.panelOpen && !s.mapFull;
   const openSheet = tab => { if (!tab) return setSheet(false); app.set({ sheetTab: tab, mobileSheet: true }); };
+  const setShade = v => { app.set({ shadeOpacity: v }); persist.set('shadeOpacity', v); };
   const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'terrain') api?.setPitch(v ? 60 : VIEWS.national.pitch); };
   const legend = html`<${MapKey} metric=${s.metric} model=${model} year=${s.year} layers=${s.layers} topic=${s.topic} highlights=${s.highlights.length}
     selected=${s.selected} compare=${s.compareWith} facilityTypes=${FACILITY_TYPES} techColors=${TECH_COLORS} radar=${RADAR} story=${s.story} highlightLabel=${s.highlightLabel}
@@ -176,7 +177,7 @@ export function Workspace() {
 
       ${layerOpen && html`<${LayerPanel} topic=${s.topic} layers=${s.layers} metric=${s.metric} metrics=${[]}
         onMetric=${m => { app.set({ metric: m, bivar: null }); animateReveal(); }} onClose=${() => setLayerOpen(false)}
-        onToggle=${onToggle} />`}
+        onToggle=${onToggle} shadeOpacity=${s.shadeOpacity} onShadeOpacity=${setShade} />`}
 
       <div class="ws-right-tools">
         <${CompassRose} bearing=${cam.bearing} pitch=${cam.pitch} onClick=${() => api?.map.easeTo({ bearing: 0, duration: 700 })} />
@@ -213,7 +214,7 @@ export function Workspace() {
               class=${s.topic === n.id ? 'is-on' : s.storyTopics.includes(n.id) ? 'is-also' : ''}><${Icon} name=${n.icon} size=${15} />${n.label}</a>`)}</nav>
             <${LayerChips} topic=${topic} metric=${s.metric} bivar=${s.bivar} />
             ${legend}
-            <${LayerPanel} topic=${s.topic} layers=${s.layers} metric=${s.metric} metrics=${[]} inline onMetric=${() => {}} onClose=${() => {}} onToggle=${onToggle} />
+            <${LayerPanel} topic=${s.topic} layers=${s.layers} metric=${s.metric} metrics=${[]} inline onMetric=${() => {}} onClose=${() => {}} onToggle=${onToggle} shadeOpacity=${s.shadeOpacity} onShadeOpacity=${setShade} />
           </div>` : html`<div class="sheet-scroll thin-scroll">
             ${CONFIG.research === 'live' && html`<${PublicStage} />`}
             ${!s.story && html`<${MapNote} s=${s} />`}

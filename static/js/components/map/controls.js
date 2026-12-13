@@ -1,7 +1,7 @@
 // Map UI: navigation controls, level switcher, layer panel, time slider, legend, geographic search.
 import { html, useState, useEffect, useRef } from '../../lib/preact.js';
 import { Icon } from '../ui/Icon.js';
-import { IconButton, Toggle } from '../ui/controls.js';
+import { IconButton, Toggle, Slider } from '../ui/controls.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
 import { formatMetric } from '../../data/research.js';
 import { sortedValues } from './layers.js';
@@ -46,7 +46,7 @@ export const LAYER_DEFS = [
   { id: 'terrain', label: 'Terrain relief (real elevation)', icon: 'mountain' },
 ];
 
-export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose, inline }) {
+export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric, onClose, inline, shadeOpacity = 1, onShadeOpacity }) {
   return html`<div class=${inline ? 'layer-panel is-inline' : 'layer-panel float-panel'} role=${inline ? 'group' : 'dialog'} aria-label="Map overlays">
     <header><h3>Map overlays</h3>${!inline && html`<${IconButton} icon="x" label="Close overlays" onClick=${onClose} />`}</header>
     ${metrics.length > 0 && html`<p class="panel-sub">Indicator</p>`}
@@ -56,7 +56,10 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
         ${METRICS[m].about && html`<small class="metric-about">${METRICS[m].about}</small>`}</button>`)}
     </div>
     <p class="panel-sub">Overlays</p>
-    ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
+    ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />
+      ${l.id === 'choropleth' && layers.choropleth && onShadeOpacity && html`<div class="shade-opacity"><${Slider} id=${inline ? 'shade-op-sheet' : 'shade-op'} label="Data shading opacity" compact
+        value=${Math.round(shadeOpacity * 100)} min=${15} max=${100} step=${5} format=${v => `${v}%`} onInput=${v => onShadeOpacity(v / 100)}
+        hint="Lower it to see the base map, borders and points through the county colours." /></div>`}`)}
     <p class="panel-foot">Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
   </div>`;
 }
