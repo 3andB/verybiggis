@@ -6,7 +6,9 @@ import { ramp, clamp } from '../../lib/util.js';
 import { STATES, METROS } from '../../data/geography.js';
 import { bivarColor } from './bivariate.js';
 
-const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
+// Columns ease up and settle (ease-out), colours cross-fade.
+const easeOut = t => 1 - (1 - t) ** 3;
+const T = { getFillColor: 650, getElevation: { duration: 1200, easing: easeOut }, getLineColor: 400 };
 
 // Sorted county values of a layer for one year (cached on the model).
 export function sortedValues(model, metric, year) {

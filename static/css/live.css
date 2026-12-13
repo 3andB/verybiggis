@@ -578,3 +578,28 @@
 .lc-step-label{font:600 11px/1 var(--font-ui);color:var(--ink-mute);padding:0 6px 0 8px;white-space:nowrap}
 .shade-opacity{padding:2px 4px 10px 34px}
 .shade-opacity .slider-hint{font-size:11.5px;color:var(--ink-mute);margin-top:2px}
+
+/* ---- Polish: atmosphere, scene transitions, consistent glass ---- */
+/* Soft vignette and horizon glow so the country sits in light, not on a flat rectangle */
+.ws-map>.mapview::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(3,8,18,.55) 100%),linear-gradient(180deg,rgba(40,120,150,.16) 0,transparent 22%)}
+/* Each new finding fades and slides in */
+@keyframes sceneIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.strip-scene{animation:sceneIn .45s cubic-bezier(.2,.7,.2,1) both}
+.tb-fade{animation:sceneIn .5s cubic-bezier(.2,.7,.2,1) both}
+.strip.is-story{animation:sceneIn .4s ease-out both}
+/* Floating panels: one glass style, a light top edge, deeper shadow */
+.float-panel{backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);
+  box-shadow:0 14px 44px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07)}
+.titlebar .tb-current,.titlebar .tb-live{box-shadow:0 14px 44px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07)}
+/* Controls respond to the pointer */
+.icon-btn{transition:background .18s,transform .18s,color .18s}
+.icon-btn:hover:not(:disabled){transform:translateY(-1px)}
+.icon-btn:active:not(:disabled){transform:scale(.94)}
+.lc{transition:border-color .2s,background .2s,color .2s,transform .18s}
+.lc:hover{transform:translateY(-1px);background:rgba(95,220,211,.08)}
+.lc.is-on{box-shadow:0 0 0 3px rgba(95,220,211,.1),0 6px 18px rgba(95,220,211,.16)}
+.saved-item{transition:border-color .2s,transform .2s,box-shadow .2s}
+.saved-item:hover{box-shadow:0 16px 40px rgba(0,0,0,.4)}
+/* Thin scrollbars wherever a panel scrolls */
+.map-key,.mk-body,.layer-panel,.county-card,.ws-right-stack,.panel-body{scrollbar-width:thin;scrollbar-color:rgba(245,240,230,.2) transparent}

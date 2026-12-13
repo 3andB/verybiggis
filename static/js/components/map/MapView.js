@@ -24,14 +24,14 @@ export function baseStyle(geo) {
       graticule: { type: 'geojson', data: graticule() },
     },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#060e1c' } },
+      { id: 'bg', type: 'background', paint: { 'background-color': '#050c19' } },
       { id: 'grat-minor', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], false], paint: { 'line-color': 'rgba(142,234,227,0.06)', 'line-width': 0.6 } },
       { id: 'grat-major', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], true], paint: { 'line-color': 'rgba(142,234,227,0.13)', 'line-width': 0.8, 'line-dasharray': [3, 3] } },
-      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': 22, 'line-blur': 18, 'line-opacity': 0.22 } },
-      { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#13263f' } },
+      { id: 'land-glow', type: 'line', source: 'nation', paint: { 'line-color': '#33c2b9', 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 18, 6, 44], 'line-blur': ['interpolate', ['linear'], ['zoom'], 2, 16, 6, 36], 'line-opacity': 0.3 } },
+      { id: 'land', type: 'fill', source: 'nation', paint: { 'fill-color': '#152a45' } },
       { id: 'county-lines', type: 'line', source: 'counties', minzoom: 4.6, paint: { 'line-color': 'rgba(245,240,230,0.10)', 'line-width': 0.5 } },
       { id: 'state-lines', type: 'line', source: 'states', paint: { 'line-color': 'rgba(245,240,230,0.28)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.6] } },
-      { id: 'coast', type: 'line', source: 'nation', paint: { 'line-color': 'rgba(142,234,227,0.45)', 'line-width': 0.8 } },
+      { id: 'coast', type: 'line', source: 'nation', paint: { 'line-color': 'rgba(142,234,227,0.6)', 'line-width': 1 } },
     ],
   };
 }

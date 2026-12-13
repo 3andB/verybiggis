@@ -161,7 +161,7 @@ export function Workspace() {
 
     <main class="ws-map" id="main" tabindex="-1" onPointerDown=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }} onWheel=${e => { if (e.target.tagName === 'CANVAS') { pauseStory(); pauseFactTour(); pauseLayers(); } }}>
       <${MapView} geo=${geo.geo} fitUS layers=${layers} boundaries=${s.layers.boundaries} terrain=${s.layers.terrain ? (s.layers.choropleth ? 'shade' : '3d') : false} onClick=${onClick} getTooltip=${getTooltip}
-        onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else { a.map.jumpTo({ pitch: 0, bearing: 0 }); setTimeout(() => a.map.easeTo({ pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration: 2600, essential: true }), 400); } }}
+        onReady=${a => { setApi(a); mapApi.current = a; if (app.get().highlights.length) fitFips(app.get().highlights, { maxZoom: 5.2 }); else if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) a.home(0); else { a.map.jumpTo({ zoom: a.map.getZoom() - 1.2, pitch: 0, bearing: 8 }); setTimeout(() => { if (!app.get().story) a.home(3200); }, 350); }   // opening sweep: from high and flat down into the national view }}
         onViewChange=${m => { const z = Math.round(m.getZoom() * 4) / 4, b = Math.round(m.getBearing()), p = Math.round(m.getPitch()); setCam(c => (c.bearing === b && c.pitch === p && c.zoom === z ? c : { bearing: b, pitch: p, zoom: z })); }} />
 
       ${CONFIG.research === 'live' && html`<${TitleBar} topicName=${topic.name} />`}

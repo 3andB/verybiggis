@@ -122,7 +122,7 @@ export function TitleBar({ topicName }) {
     <div class="tb-current">
       <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? (pos > 0 ? 'Past analysis' : 'Current analysis') : topicName}</span>
       <div class="tb-text">
-        <span class="hl-name">${ma ? (ma.title || ma.question) : 'Press ▶ to replay what SubQ found, or ask your own question'}</span>
+        <span class="hl-name tb-fade" key=${ma?.id || 'none'}>${ma ? (ma.title || ma.question) : 'Press ▶ to replay what SubQ found, or ask your own question'}</span>
         ${story?.playing && story.show ? html`<span class="tb-sub tb-next">Next analysis in <b>${dur(showRemaining(story).left)}</b>${story.next ? html` · <span class="tb-next-title">${story.next.title}</span>` : ''}</span>`
           : story ? html`<span class="tb-sub">${pos >= 0 ? `Analysis ${pos + 1}${at ? ` of ${at.list.length}${at.list.length >= 30 ? '+' : ''}` : ''} · ` : ''}Scene ${story.i + 1} of ${story.scenes.length} · ${story.scenes[story.i].label}</span>` : ''}
       </div>
@@ -220,8 +220,10 @@ export function PublicStage() {
         <span class="strip-kicker">${c.kicker}</span>
         <button class="icon-btn strip-x" aria-label="Close replay" onClick=${stopStory}><${Icon} name="x" size=${15} /></button>
       </header>
+      <div class="strip-scene" key=${`${story.resp.job_id ?? story.resp.id}-${story.i}`}>
       <h3 class="strip-title">${c.title}</h3>
       ${c.text && html`<p class="strip-text">${c.text}</p>`}
+      </div>
       ${sc.kind === 'standout' ? html`<${SubQMini} a=${miniOf(story.resp)} why=${c.why} />` : c.why && html`<p class="strip-why"><strong>Why it stands out:</strong> ${c.why}</p>`}
       ${c.note && html`<p class="strip-note">${c.note}</p>`}
       ${story.auto && story.i === 0 && html`<p class="strip-note strip-hello">New here? This is a replay of a real SubQ Savant analysis of the whole country.
