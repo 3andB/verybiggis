@@ -500,7 +500,9 @@ def _recover(now):
             r.status, r.progress = "queued", None
         else:
             r.status, r.error, r.finished_at = "error", "interrupted (server restarted)", now
-    ResearchRequest.query.filter(ResearchRequest.status == "queued", ResearchRequest.created_at < now - QUEUE_EXPIRE) \
+    # Curated library studies (queued in batches of many hours' work) never expire; visitors' questions still do.
+    ResearchRequest.query.filter(ResearchRequest.status == "queued", ResearchRequest.created_at < now - QUEUE_EXPIRE,
+                                 ~ResearchRequest.ip_hash.startswith("curator-")) \
         .update({"status": "error", "error": "expired while waiting in line", "finished_at": now},
                 synchronize_session=False)
 

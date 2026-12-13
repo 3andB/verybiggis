@@ -133,3 +133,13 @@ def test_queue_studies_gives_each_study_its_own_slot(jobs, monkeypatch):
     jobs.made += [rid for _, rid in out]
     assert [m for m, _ in out] == ["queued", "queued"] and out[0][1] != out[1][1]
     assert db.session.get(ResearchRequest, out[0][1]).question == "Study one?"
+
+
+def test_curated_studies_never_expire_but_visitor_questions_do(jobs):
+    old = utcnow() - research.QUEUE_EXPIRE - timedelta(minutes=5)
+    visitor = jobs("queued", created_at=old)
+    curated = jobs("queued", ip="curator-test-" + TAG[:20], created_at=old)
+    research._recover(utcnow())
+    db.session.commit()
+    assert db.session.get(ResearchRequest, visitor).status == "error"
+    assert db.session.get(ResearchRequest, curated).status == "queued"
