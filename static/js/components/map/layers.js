@@ -120,20 +120,39 @@ export function makePulse({ geo, model, fips }) {
 const outlineCache = new Map();
 // Names of the counties a finding is about: every county when there are up to 12, else the 8 most populous.
 export function countyName(c) { return `${c.name}${/county|parish|borough|city|census area|municipio|municipality/i.test(c.name) ? '' : ' County'}, ${c.st}`; }
+// Finding labels: cached per highlighted set, so camera moves never hand deck.gl "new" text (that made them flicker).
+const findingLabelCache = { key: null, items: [], dots: [] };
 export function highlightLabels({ model, fips }) {
-  const cs = fips.map(f => model.byFips.get(f)).filter(Boolean);
-  if (!cs.length) return null;
-  // Largest counties first; skip any whose centre is too close to a label already placed (clusters stay legible).
-  const lons = cs.map(c => c.lon), lats = cs.map(c => c.lat);
-  const span = Math.hypot(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats));
-  const minGap = Math.max(0.35, span / 9);
-  const pick = [];
-  for (const c of [...cs].sort((a, b) => (b.pop || 0) - (a.pop || 0))) {
-    if (pick.length >= (cs.length <= 12 ? 12 : 8)) break;
-    if (pick.every(p => Math.hypot(p.lon - c.lon, (p.lat - c.lat) * 1.3) > minGap)) pick.push(c);
+  const key = fips.join(',');
+  if (findingLabelCache.key !== key) {
+    const cs = fips.map(f => model.byFips.get(f)).filter(Boolean);
+    // Largest counties first; skip any whose centre is too close to a label already placed (clusters stay legible).
+    const lons = cs.map(c => c.lon), lats = cs.map(c => c.lat);
+    const span = cs.length ? Math.hypot(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats)) : 0;
+    const minGap = Math.max(0.45, span / 8);
+    const pick = [];
+    for (const c of [...cs].sort((a, b) => (b.pop || 0) - (a.pop || 0))) {
+      if (pick.length >= (cs.length <= 12 ? 10 : 7)) break;
+      if (pick.every(p => Math.hypot(p.lon - c.lon, (p.lat - c.lat) * 1.3) > minGap)) pick.push(c);
+    }
+    findingLabelCache.key = key;
+    findingLabelCache.dots = pick.map(c => [c.lon, c.lat, 3000]);
+    findingLabelCache.items = pick.map(c => ({ position: [c.lon, c.lat, 3000], text: countyName(c) }));
   }
-  return labelLayer({ id: 'finding-labels', size: pick.length > 6 ? 12.5 : 14, color: [255, 228, 175, 255],
-    items: pick.map(c => ({ position: [c.lon, c.lat, 3000], text: countyName(c), offset: [0, -18] })) });
+  const { items, dots } = findingLabelCache;
+  if (!items.length) return [];
+  return [
+    new deck.ScatterplotLayer({ id: 'finding-label-dots', data: dots, getPosition: d => d, radiusUnits: 'pixels', getRadius: 3.5,
+      stroked: true, getFillColor: [255, 200, 100, 255], getLineColor: [6, 14, 28, 255], lineWidthUnits: 'pixels', getLineWidth: 1.5, parameters: ON_TOP }),
+    new deck.TextLayer({
+      id: 'finding-labels', data: items, getPosition: d => d.position, getText: d => d.text,
+      getSize: items.length > 6 ? 13 : 14, sizeUnits: 'pixels', getColor: [255, 250, 240, 255],
+      fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600, fontSettings: LABEL_FONT, characterSet: LABEL_CHARS,
+      background: true, getBackgroundColor: [6, 14, 28, 220], backgroundPadding: [7, 4, 7, 4],
+      getBorderColor: [242, 176, 69, 200], getBorderWidth: 1,
+      getTextAnchor: 'middle', getAlignmentBaseline: 'bottom', getPixelOffset: [0, -10], parameters: ON_TOP, billboard: true,
+    }),
+  ];
 }
 
 export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, id = 'outline' }) {
@@ -175,11 +194,14 @@ export function facilityLayer({ model, types, bbox, radius = 1 }) {
   });
 }
 
+// One fixed character set: the glyph atlas is built once and never rebuilt mid-animation ('auto' could rebuild it).
+export const LABEL_CHARS = (() => { let c = ''; for (let i = 32; i < 127; i++) c += String.fromCharCode(i); return c + 'ÁÉÍÓÚÑÜáéíóúñüāēīōūʻ’–—·×'; })();
+export const LABEL_FONT = { sdf: true, fontSize: 64, buffer: 8 };
 export function labelLayer({ items, id = 'labels', size = 13, color = [245, 240, 230, 235] }) {
   return new deck.TextLayer({
     id, data: items, getPosition: d => d.position, getText: d => d.text, getSize: size, sizeUnits: 'pixels',
     getColor: color, fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600, outlineWidth: 3, outlineColor: [5, 11, 22, 230],
-    fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, characterSet: 'auto', getTextAnchor: 'middle', getAlignmentBaseline: 'center',
+    fontSettings: LABEL_FONT, characterSet: LABEL_CHARS, getTextAnchor: 'middle', getAlignmentBaseline: 'center',
     getPixelOffset: d => d.offset || [0, 0], parameters: ON_TOP, billboard: true,
   });
 }
@@ -216,17 +238,17 @@ export function placeLabels({ geo, zoom }) {
   }
   const out = [new deck.TextLayer({
     id: 'state-labels', data: stateLabelCache, getPosition: d => d.position, getText: d => d.text,
-    getSize: d => (d.small ? 9 : 10.5) * Math.min(1.8, Math.max(1, zoom / 3.6)), sizeUnits: 'pixels', characterSet: 'auto',
+    getSize: d => (d.small ? 9 : 10.5) * Math.min(1.8, Math.max(1, zoom / 3.6)), sizeUnits: 'pixels', characterSet: LABEL_CHARS,
     getColor: [245, 240, 230, zoom > 6.5 ? 0 : 150], fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 600,
-    fontSettings: { sdf: true, fontSize: 64, buffer: 6 }, outlineWidth: 4, outlineColor: [6, 14, 28, 220],
+    fontSettings: LABEL_FONT, outlineWidth: 4, outlineColor: [6, 14, 28, 220],
     getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: ON_TOP, billboard: true,
     updateTriggers: { getSize: zoom, getColor: zoom },
   })];
   if (zoom >= 4.6) {
     out.push(new deck.TextLayer({
       id: 'city-labels', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000],
-      getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: 'auto', getColor: [252, 236, 200, 215],
-      fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: { sdf: true, fontSize: 64, buffer: 6 },
+      getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: LABEL_CHARS, getColor: [252, 236, 200, 215],
+      fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: LABEL_FONT,
       outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: ON_TOP, billboard: true,
       updateTriggers: { getText: zoom },
     }), new deck.ScatterplotLayer({
