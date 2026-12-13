@@ -44,7 +44,7 @@ export function SubQShowcase({ tab = 'now', id = null }) {
       ${items.map(it => html`<button class=${`sq-item ${sel === it.id ? 'is-on' : ''}`} onClick=${() => setSel(it.id)}>
         <span class="sq-when">${when(it.finished)}</span>
         <span><strong>${it.title || it.question}</strong>
-          <small>${it.prompt_tokens ? `${tok(it.prompt_tokens)} tokens · ` : ''}${dur(it.latency_s)}${it.relationship ? ' · cross-topic' : ''}${it.standouts ? ` · ${it.standouts} facts` : ''}</small></span>
+          <small>${it.prompt_tokens ? `${tok(it.prompt_tokens)} tokens · ` : ''}${it.scope ? `${it.scope} · ` : ''}${dur(it.latency_s)}${it.relationship ? ' · cross-topic' : ''}${it.standouts ? ` · ${it.standouts} facts` : ''}</small></span>
       </button>`)}
       ${next && html`<button class="btn btn-ghost btn-sm sq-more" onClick=${() => load(next)}>Load older</button>`}
     </nav>
@@ -145,7 +145,7 @@ function Report({ id }) {
       <button class="btn btn-ghost" onClick=${() => go(() => showFindings(r))}>Show results</button>
     </div>
     <div class="sq-counters">
-      <${Counter} big value=${c.prompt_tokens || c.est_tokens} label=${c.measured ? 'tokens SubQ read (measured)' : 'tokens (estimated)'} />
+      <${Counter} big value=${c.prompt_tokens || c.est_tokens} label=${(c.measured ? 'tokens SubQ read (measured)' : 'tokens (estimated)') + (c.scope ? ` · ${c.scope}` : '')} />
       <${Counter} value=${c.reasoning_tokens || 0} label="reasoning tokens" />
       <${Counter} value=${c.completion_tokens || 0} label="answer tokens" />
       <div class="sq-counter"><b>${dur(c.latency_s || 0)}</b><span>start to finish</span></div>

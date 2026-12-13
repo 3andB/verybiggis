@@ -39,7 +39,7 @@ function LibraryItem({ item, geo }) {
       <p class="saved-q">“${item.question}”</p>
       <div class="saved-meta">
         <span><${Icon} name="clock" size=${14} />${fmt.date(item.finished)}</span>
-        <span title="Tokens SubQ Savant read">${tok(item.prompt_tokens)} tokens read</span>
+        <span title="Tokens SubQ Savant read">${tok(item.prompt_tokens)} tokens read</span>${item.scope && html`<span>${item.scope}</span>`}
         <span>${mins(item.latency_s)}</span>
         ${item.standouts ? html`<span>${item.standouts} stand-out facts</span>` : ''}
         ${item.flagged ? html`<span>${fmt.int(item.flagged)} counties</span>` : ''}
@@ -68,7 +68,7 @@ export function Library() {
     <main id="main" tabindex="-1" class="wrap">
       <section class="page-hero">
         <h1>Analysis library</h1>
-        <p class="lead">Every analysis SubQ Savant has run on the whole country${items ? html` — <b>${items.length}</b> so far, <b>${tok(total)}</b> tokens read in total` : ''}. Choose one to replay it on the map with all its findings.</p>
+        <p class="lead">Every analysis SubQ Savant has run, from single-state packages to the whole country${items ? html` — <b>${items.length}</b> so far, <b>${tok(total)}</b> tokens read in total` : ''}. Choose one to replay it on the map with all its findings.</p>
       </section>
       <div class="saved-filter">
         <${Segmented} label="Filter by topic" value=${topic} onChange=${setTopic} size="sm" options=${topics.map(t => ({ value: t, label: t === 'all' ? 'All topics' : topicById(t)?.name || t }))} />

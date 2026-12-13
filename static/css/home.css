@@ -186,7 +186,10 @@
 .h-study.is-lg .h-study-body h3{font-size:26px}
 .h-study-q{margin:0;color:var(--ink-mute);font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .h-study-meta{margin:auto 0 0;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--ink-soft);padding-top:6px}
-.h-study-meta span:first-child{color:var(--amber-300);font-weight:600}
+.h-study-meta .h-study-tok{color:var(--amber-300);font-weight:600}
+.h-study-scope{color:var(--ink-soft);font-style:normal}
+.h-study-size{height:4px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:8px}
+.h-study-size i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#ffc56b,#f2b045)}
 .h-tags{display:flex;flex-wrap:wrap;gap:6px}
 .h-tag{font:600 11px var(--font-ui);letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:rgba(95,220,211,.12);color:var(--teal-300)}
 .h-tag.t-economy,.h-tag.t-investment{background:rgba(242,176,69,.14);color:var(--amber-300)}
@@ -293,3 +296,17 @@
   .h-hero-img img,.h-go,.h-go-dot,.h-ribbon-track,.h-blocks.is-all i{animation:none}
   .h-win-track i{transform:none;transition:none}
 }
+/* Packages SubQ has read: one bar per distinct study size */
+.h-sizes{margin-top:34px;padding:22px 24px;border-radius:16px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px var(--line)}
+.h-sizes h3{margin:0 0 14px;font-size:16px;font-weight:600;color:var(--ink)}
+.h-sizes h3 span{display:block;margin-top:3px;font-size:12.5px;font-weight:400;color:var(--ink-soft)}
+.h-size-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) 64px;align-items:center;gap:14px;padding:8px 6px;border-radius:9px;color:inherit;text-decoration:none}
+.h-size-row:hover{background:rgba(255,255,255,.04)}
+.h-size-name{min-width:0;display:flex;flex-direction:column;gap:2px}
+.h-size-name b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-size-name em{font-style:normal;font-size:12px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-size-track{height:14px;border-radius:7px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 25%),rgba(255,255,255,.035);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.h-size-track i{display:block;height:100%;width:0;border-radius:7px;background:linear-gradient(90deg,#4fd1c5,#ffc56b);transition:width 1.1s cubic-bezier(.2,.8,.2,1)}
+.h-window:not(.is-in) .h-size-track i{width:0 !important}
+.h-size-val{font-variant-numeric:tabular-nums;font-weight:600;color:var(--amber-300);text-align:right}
+@media (max-width:640px){.h-size-row{grid-template-columns:minmax(0,1fr) 56px}.h-size-track{grid-column:1/-1;order:3}}

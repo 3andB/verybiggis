@@ -81,7 +81,7 @@ function LivePill({ status }) {
   const now = status.now?.[0];
   if (now) {
     const el = Math.round((now.elapsed || 0) + (Date.now() - (status.receivedAt || Date.now())) / 1000);
-    return html`<a class="h-live is-on" href="#explore" title="Watch it live"><i></i><b>SubQ Savant is reading ${tok(status.package?.est_tokens)} tokens right now</b>
+    return html`<a class="h-live is-on" href="#explore" title="Watch it live"><i></i><b>SubQ Savant is reading ${tok(now.est_tokens || status.package?.est_tokens)} tokens right now${now.scope ? ` · ${now.scope}` : ''}</b>
       <span>${now.question}</span><em>${Math.floor(el / 60)}:${String(el % 60).padStart(2, '0')}</em></a>`;
   }
   const last = status.latest?.[0];
@@ -108,7 +108,9 @@ function StudyCard({ item, geo, size }) {
       <div class="h-tags">${(item.topics || []).slice(0, 4).map(t => html`<span class=${`h-tag t-${t}`}>${topicById(t)?.name || t}</span>`)}</div>
       <h3>${item.title || item.question}</h3>
       <p class="h-study-q">${item.question}</p>
-      <p class="h-study-meta"><span>${tok(item.prompt_tokens)} tokens read</span><span>${mins(item.latency_s)}</span><span>${item.standouts} stand-out facts</span></p>
+      ${item.prompt_tokens > 0 && html`<div class="h-study-size" title=${`${fmt.int(item.prompt_tokens)} tokens of SubQ Savant's 4M window`}>
+        <i style=${`width:${Math.max(1.5, Math.min(100, item.prompt_tokens / 4e4))}%`}></i></div>`}
+      <p class="h-study-meta">${item.scope && html`<span class="h-study-scope">${item.scope}</span>`}<span class="h-study-tok">${tok(item.prompt_tokens)} tokens read</span><span>${mins(item.latency_s)}</span><span>${item.standouts} stand-out facts</span></p>
     </div>
   </a>`;
 }
@@ -153,7 +155,7 @@ function Example({ id }) {
     <div class="wrap">
       <header class="h-head">
         <p class="h-eyebrow">Inside one SubQ Savant analysis</p>
-        <h2 id="ex-title">One question. ${c.prompt_tokens ? tok(c.prompt_tokens) : '3.82M'} tokens. One pass.</h2>
+        <h2 id="ex-title">One question. ${c.prompt_tokens ? tok(c.prompt_tokens) : '…'} tokens. One pass.</h2>
         <p class="h-lead">This is a real run, unedited. The question went to SubQ Savant with the entire national package: no search step, no chunks picked in advance.</p>
       </header>
       ${!r ? html`<div class="h-ex-card is-skel"></div>` : html`<div class="h-ex-card">
@@ -187,20 +189,31 @@ function Example({ id }) {
 }
 
 // ---------------------------------------------------------------- the context window
-function Window({ pkg }) {
+function sizeSamples(items) {
+  // One study per distinct package size, smallest to largest, at most 7 rows.
+  const done = (items || []).filter(x => x.prompt_tokens > 0).sort((a, b) => a.prompt_tokens - b.prompt_tokens);
+  const seen = new Map();
+  for (const x of done) { const k = Math.round(x.prompt_tokens / 25000); if (!seen.has(k)) seen.set(k, x); }
+  const uniq = [...seen.values()];
+  if (uniq.length <= 7) return uniq;
+  return Array.from({ length: 7 }, (_, i) => uniq[Math.round(i * (uniq.length - 1) / 6)]);
+}
+
+function Window({ pkg, items }) {
   const ref = useRef();
   const seen = useInView(ref, '-80px');
   const win = pkg?.window || 4e6;
-  const total = pkg?.est_tokens || 3818653;
+  const total = pkg?.est_tokens || 0;
+  const samples = useMemo(() => sizeSamples(items), [items]);
   const sections = (pkg?.sections || []).filter(s => s.est_tokens);
   const small = 128000;
-  const counties = sections.find(s => s.key === 'counties')?.est_tokens || 642899;
+  const counties = sections.find(s => s.key === 'counties')?.est_tokens || 0;
   return html`<section class=${`h-section h-window ${seen ? 'is-in' : ''}`} ref=${ref} aria-labelledby="win-title">
     <div class="wrap">
       <header class="h-head">
         <p class="h-eyebrow">The 4-million-token window</p>
         <h2 id="win-title">The whole country fits in one prompt.</h2>
-        <p class="h-lead">Every question carries the same national package: every county, every census tract, every hospital, health center, nursing home, power plant and Superfund site, about ${(pkg?.chars / 1e6 || 6.8).toFixed(1)} million characters. SubQ Savant reads all of it, every time.</p>
+        <p class="h-lead">The full national package holds every county, every census tract, every hospital, health center, nursing home, power plant and Superfund site: about ${pkg?.chars ? (pkg.chars / 1e6).toFixed(1) : '…'} million characters. Each study picks the package it needs, from one state's tables to the whole country, and SubQ Savant reads all of it in one pass.</p>
       </header>
       <div class="h-win">
         <div class="h-win-row">
@@ -208,19 +221,27 @@ function Window({ pkg }) {
           <div class="h-win-track">
             ${sections.map((s, i) => html`<i style=${`width:${(s.est_tokens / win) * 100}%;background:${SECTION_COLORS[s.key] || '#888'};transition-delay:${i * 0.12}s`} title=${`${s.label}: ${tok(s.est_tokens)}`}></i>`)}
           </div>
-          <span class="h-win-val">${Math.round((total / win) * 100)}% full · ${tok(total)}</span>
+          <span class="h-win-val">${total ? `${Math.round((total / win) * 100)}% full · ${tok(total)}` : '…'}</span>
         </div>
         <div class="h-win-row is-small">
           <span class="h-win-name">A typical 128K window</span>
           <div class="h-win-track"><i style=${`width:${(small / win) * 100}%;background:#6b7a90`}></i></div>
-          <span class="h-win-val">${((small / total) * 100).toFixed(1)}% of the package</span>
+          <span class="h-win-val">${total ? `${((small / total) * 100).toFixed(1)}% of the package` : '…'}</span>
         </div>
         <ul class="h-pkg-legend is-wide">${sections.map(s => html`<li><span style=${`background:${SECTION_COLORS[s.key] || '#888'}`}></span>${s.label} <b>${tok(s.est_tokens)}</b></li>`)}</ul>
       </div>
+      ${samples.length > 1 && html`<div class="h-sizes">
+        <h3>Packages SubQ Savant has read <span>measured input tokens, out of the 4M window</span></h3>
+        ${samples.map((x, i) => html`<a class="h-size-row" href=${playLink(x.id)} onClick=${e => { e.preventDefault(); play(x.id); }}>
+          <span class="h-size-name"><b>${x.title || x.question}</b>${x.scope && html`<em>${x.scope}</em>`}</span>
+          <span class="h-size-track"><i style=${`width:${Math.max(0.6, (x.prompt_tokens / win) * 100)}%;transition-delay:${i * 0.1}s`}></i></span>
+          <span class="h-size-val">${tok(x.prompt_tokens)}</span>
+        </a>`)}
+      </div>`}
       <div class="h-facts3">
-        <p><strong><${CountUp} to=${pkg?.rows || 143192} /></strong><span>rows of real public data in every prompt</span></p>
-        <p><strong>${Math.round(total / small)}×</strong><span>more than a 128K window holds. The county table alone (${tok(counties)} tokens) would not fit.</span></p>
-        <p><strong>~${fmt.int(Math.round((pkg?.chars || 6.8e6) / 3000 / 100) * 100)}</strong><span>printed pages of tables, read in one pass, for every single question</span></p>
+        <p><strong><${CountUp} to=${pkg?.rows || 0} /></strong><span>rows of real public data in the full national package</span></p>
+        <p><strong>${total ? Math.round(total / small) : '…'}×</strong><span>more than a 128K window holds. The county table alone (${counties ? tok(counties) : '…'} tokens) would not fit.</span></p>
+        <p><strong>~${pkg?.chars ? fmt.int(Math.round(pkg.chars / 3000 / 100) * 100) : '…'}</strong><span>printed pages of tables in the full package, read in one pass</span></p>
       </div>
     </div>
   </section>`;
@@ -289,6 +310,9 @@ export function Home() {
   const pkg = status?.package;
   const byId = useMemo(() => new Map((items || []).map(x => [x.id, x])), [items]);
   const totalTokens = (items || []).reduce((a, x) => a + (x.prompt_tokens || 0), 0);
+  const sizes = (items || []).map(x => x.prompt_tokens).filter(v => v > 0);
+  const minTok = sizes.length ? Math.min(...sizes) : 0;
+  const maxTok = sizes.length ? Math.max(...sizes) : (pkg?.est_tokens || 0);
   const counties = pkg?.sections?.find(x => x.key === 'counties')?.rows || 3144;
   const [heroOk, setHeroOk] = useState(true);
   return html`<div class="home h-home">
@@ -302,7 +326,7 @@ export function Home() {
         <div class="h-hero-content wrap">
           <div class="rise"><${PoweredBy} variant="glass" /></div>
           <h1 id="hero-title" class="rise">See America <em>Differently.</em></h1>
-          <p class="h-hero-sub rise" style="animation-delay:.1s">A live national map where SubQ Savant reads the entire public record of American communities, ${tok(pkg?.est_tokens || 3818653)} tokens of GeoAmCan data in a single pass, and shows you what it finds.</p>
+          <p class="h-hero-sub rise" style="animation-delay:.1s">A live national map where SubQ Savant reads the public record of American communities, up to ${maxTok ? tok(maxTok) : '…'} tokens of GeoAmCan data in a single pass, and shows you what it finds.</p>
           <div class="h-hero-cta rise" style="animation-delay:.2s">
             <a class="h-go" href="#explore"><span class="h-go-dot" aria-hidden="true"></span><span>Go to the live map</span><${Icon} name="arrowR" size=${22} /></a>
             <a class="btn btn-ghost btn-lg" href="#studies" onClick=${e => { e.preventDefault(); document.getElementById('studies')?.scrollIntoView({ behavior: 'smooth' }); }}><span>Browse ${items ? (items.filter(x => (x.standouts || 0) >= 3).length) : ''} studies</span></a>
@@ -312,17 +336,17 @@ export function Home() {
         </div>
         <dl class="h-hero-stats rise" style="animation-delay:.45s" aria-label="What every question carries">
           <div><dt>counties</dt><dd><${CountUp} to=${counties} /></dd></div>
-          <div><dt>census tracts</dt><dd><${CountUp} to=${pkg?.sections?.find(x => x.key === 'tracts')?.rows || 84120} /></dd></div>
-          <div><dt>rows per question</dt><dd><${CountUp} to=${pkg?.rows || 143192} /></dd></div>
+          <div><dt>census tracts</dt><dd><${CountUp} to=${pkg?.sections?.find(x => x.key === 'tracts')?.rows || 0} /></dd></div>
+          <div><dt>rows in the full package</dt><dd><${CountUp} to=${pkg?.rows || 0} /></dd></div>
           <div><dt>public datasets</dt><dd><${CountUp} to=${pkg?.datasets?.length || 22} ms=${900} /></dd></div>
-          <div><dt>tokens in one prompt</dt><dd><${CountUp} to=${pkg?.est_tokens || 3818653} format=${v => tok(v)} /></dd></div>
+          <div><dt>tokens per question</dt><dd>${minTok && minTok < maxTok * 0.9 ? `${tok(minTok)} – ${tok(maxTok)}` : maxTok ? tok(maxTok) : '…'}</dd></div>
         </dl>
       </section>
 
       <${FactsRibbon} />
       <${Studies} items=${items} geo=${geo.geo} />
       <${Example} id=${FEATURED} />
-      <${Window} pkg=${pkg} />
+      <${Window} pkg=${pkg} items=${items} />
       <${WholePicture} byId=${byId} />
 
       <section class="h-section h-sources" aria-labelledby="src-title">
