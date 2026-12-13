@@ -1,0 +1,33 @@
+[
+ {
+  "topic": "environment",
+  "scope": {
+   "label": "National, all tables except tracts",
+   "sections": [
+    "counties",
+    "relationships",
+    "hospitals",
+    "health_centers",
+    "nursing_homes",
+    "power_plants",
+    "contaminated_sites"
+   ]
+  },
+  "question": "Where do older Americans in nursing homes live closest to fossil power plants and Superfund sites, in counties that also have poor air quality and few hospitals? Identify the counties and facilities with the heaviest combined exposure."
+ },
+ {
+  "topic": "economy",
+  "question": "Which U.S. communities are being left behind across economic opportunity, healthcare access, education, and public investment?"
+ },
+ {
+  "topic": "resilience",
+  "scope": {
+   "label": "National, county table",
+   "sections": [
+    "counties",
+    "relationships"
+   ]
+  },
+  "question": "Among counties whose FEMA disaster-risk score is in the top 1% nationally, roughly 30 counties, list each one with its residents over 65, disabled residents, share of households without a vehicle, primary-care and mental-health shortage status, and straight-line miles to the nearest emergency department. Which of them would be hardest to evacuate and care for after a disaster?"
+ }
+]

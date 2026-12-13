@@ -15,6 +15,10 @@ class SubQError(RuntimeError):
     pass
 
 
+class EmptyAnswer(SubQError):
+    """The stream ended with no answer text (dropped stream, or output budget spent on reasoning)."""
+
+
 def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=1500):
     """Run one structured-output completion.
 
@@ -74,12 +78,14 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
 
     on_progress and on_progress("connected", None)
     content, usage, model, seen, streamed, reasoning_chunks = [], {}, body["model"], False, 0, 0
+    finish, done = None, False
     with r:
         for raw in r.iter_lines(decode_unicode=True):
             if not raw or not raw.startswith("data:"):
                 continue
             data = raw[5:].strip()
             if data == "[DONE]":
+                done = True
                 break
             try:
                 chunk = json.loads(data)
@@ -93,6 +99,7 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
             piece = ""
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
+                finish = choice.get("finish_reason") or finish
                 piece = delta.get("content") or ""
                 if "reasoning" in delta or "reasoning_content" in delta:
                     reasoning_chunks += 1
@@ -110,7 +117,10 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
                     on_progress("content", "".join(content))
     text = "".join(content).strip()
     if not text:
-        raise SubQError("SubQ returned an empty answer (the output budget may have been used by reasoning).")
+        raise EmptyAnswer(
+            "SubQ returned an empty answer "
+            f"(finish_reason={finish}, stream_completed={done}, reasoning_steps={reasoning_chunks}, "
+            f"completion_tokens={usage.get('completion_tokens')}).")
     return _parse(text), usage, model
 
 

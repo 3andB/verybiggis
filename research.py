@@ -17,7 +17,7 @@ from health_context import FORMULAS as HEALTH_FORMULAS, latest_snapshot
 from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, utcnow
 from research_context import COUNTY_COLS, DATASETS, get_package, normalize_scope
 from openai_client import chat_json as openai_chat_json
-from subq_client import SubQError, chat_json
+from subq_client import EmptyAnswer, SubQError, chat_json
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 csrf.exempt(bp)
@@ -468,8 +468,16 @@ def _execute(app, row_id):
                 _save_progress(row_id, state)
 
         room = SUBQ_WINDOW - int(pkg["est_tokens"] * 1.02) - 20_000
-        raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
-                                      on_progress=on_progress)
+        try:
+            raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
+                                          on_progress=on_progress)
+        except EmptyAnswer as exc:
+            # Two runs ended with an empty stream; one automatic retry before reporting an error.
+            app.logger.warning("Research job %s: %s Retrying once.", row_id, exc)
+            state.update(phase="sending", note="SubQ returned no answer; retrying once")
+            _save_progress(row_id, state)
+            raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
+                                          on_progress=on_progress)
         state["phase"] = "validating"
         _save_progress(row_id, state)
         result = _validate(raw, pkg, row.question, usage, model, time.monotonic() - t0)
