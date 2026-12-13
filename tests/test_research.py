@@ -72,7 +72,7 @@ def test_budget_trims_tracts_first(monkeypatch):
         built_at = datetime.datetime(2026, 12, 12)
     secs = [{"key": k, "label": k, "rows": 1, "text": "x" * n} for k, n in
             [("counties", 100), ("hospitals", 100), ("health_centers", 100), ("nursing_homes", 100), ("tracts", 5000)]]
-    monkeypatch.setattr(rc, "build_sections", lambda sid: [dict(s) for s in secs])
+    monkeypatch.setattr(rc, "build_sections", lambda sid, states=None: [dict(s) for s in secs])
     monkeypatch.setattr(rc, "TOKEN_BUDGET", 3000 + len(rc.LEGEND) // 2)  # legend is part of the header
     monkeypatch.setattr(rc, "chars_per_token", lambda: 2.0)
 

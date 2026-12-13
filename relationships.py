@@ -57,8 +57,8 @@ def _median(vals):
     return (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2) if n else None
 
 
-def build_section(rows):
-    """rows: [(fips, data dict)] -> (csv text, row count)."""
+def build_section(rows, overall="national"):
+    """rows: [(fips, data dict)] -> (csv text, row count). `overall` names the all-rows scope."""
     cols = [(c, short) for c, short, _ in HEADLINE if any(d.get(c) is not None for _, d in rows)]
     lines = ["pair,scope,spearman_rho,n_counties,hi_hi,hi_lo,lo_hi,lo_lo"]
     for (a, sa), (b, sb) in combinations(cols, 2):
@@ -75,7 +75,7 @@ def build_section(rows):
                 q = [sum(1 for x, y in both if (x > mx) == hx and (y > my) == hy)
                      for hx, hy in ((True, True), (True, False), (False, True), (False, False))]
                 quad = ",".join(map(str, q))
-            lines.append(f"{sa}~{sb},{scope},{rho},{n},{quad or ',,,'}")
+            lines.append(f"{sa}~{sb},{overall if scope == 'national' else scope},{rho},{n},{quad or ',,,'}")
     return "\n".join(lines), len(lines) - 1
 
 

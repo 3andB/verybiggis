@@ -1,0 +1,14 @@
+[
+ {"topic": "healthcare", "scope": {"label": "West Virginia, all tables", "states": ["WV"]},
+  "question": "Inside West Virginia, tract by tract: where do health-care gaps, coal-era job loss and flood or disaster risk stack up in the same places, and which counties hide the worst pockets behind average-looking county numbers?"},
+ {"topic": "resilience", "scope": {"label": "Deep South (MS, AL, LA, AR), all tables", "states": ["MS", "AL", "LA", "AR"]},
+  "question": "Across Mississippi, Alabama, Louisiana and Arkansas, which hospitals with emergency departments are the only ER for high-storm-risk, high-uninsured communities, so that losing one would strand the most vulnerable residents?"},
+ {"topic": "economy", "scope": {"label": "National, county tables only", "sections": ["counties", "relationships"]},
+  "question": "Across all eight topics, which county traits travel together most strongly nationwide, and which counties break those patterns most dramatically (for example poor but healthy, or rich but under-served)?"},
+ {"topic": "healthcare", "scope": {"label": "National, counties + hospitals + health centers", "sections": ["counties", "relationships", "hospitals", "health_centers"]},
+  "question": "Where could a community health center realistically stand in for a small rural hospital if it closed, and where would closure leave no safety net at all? Rank the most exposed counties using every hospital and health-center site."},
+ {"topic": "housing", "scope": {"label": "National, counties + every census tract", "sections": ["counties", "relationships", "tracts"]},
+  "question": "Where are the hidden pockets: census tracts with severe poverty, no vehicle and high vulnerability inside counties whose averages look fine on housing and health? Name the counties where the gap between the county average and its worst tracts is largest."},
+ {"topic": "environment", "scope": {"label": "National, all tables except tracts", "sections": ["counties", "relationships", "hospitals", "health_centers", "nursing_homes", "power_plants", "contaminated_sites"]},
+  "question": "Where do older Americans in nursing homes live closest to fossil power plants and Superfund sites, in counties that also have poor air quality and few hospitals? Identify the counties and facilities with the heaviest combined exposure."}
+]

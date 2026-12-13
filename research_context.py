@@ -165,7 +165,8 @@ def _csv(header, rows):
     return ",".join(header) + "\n" + "\n".join(",".join(_fmt(v) for v in r) for r in rows)
 
 
-def build_sections(snapshot_id):
+def build_sections(snapshot_id, states=None):
+    """All package sections; with `states` (2-letter codes) only rows inside those states."""
     # Column queries (not ORM objects) keep memory modest for ~120k rows.
     F = HealthFacility
     counties = (CountyHealth.query.with_entities(CountyHealth.fips, CountyHealth.name, CountyHealth.st, CountyHealth.data)
@@ -174,6 +175,14 @@ def build_sections(snapshot_id):
                   .filter_by(snapshot_id=snapshot_id).order_by(F.kind, F.st, F.name).all())
     tracts = (TractVulnerability.query.with_entities(TractVulnerability.geoid, TractVulnerability.data)
               .filter_by(snapshot_id=snapshot_id).order_by(TractVulnerability.geoid).all())
+    in_scope = lambda fips: True  # noqa: E731
+    if states:
+        states = {x.upper() for x in states}
+        counties = [c for c in counties if c.st in states]
+        prefixes = {c.fips[:2] for c in counties}
+        in_scope = lambda fips: bool(fips) and str(fips)[:2] in prefixes  # noqa: E731
+        facilities = [f for f in facilities if f.st in states or in_scope(f.county_fips)]
+        tracts = [t for t in tracts if in_scope(t.geoid)]
 
     county_rows = [[c.fips, c.name, c.st] + [c.data.get(k) for _, k in COUNTY_COLS[3:]] for c in counties]
     r3 = lambda v: round(v, 2) if v is not None else None  # noqa: E731  (~1 km)
@@ -181,7 +190,8 @@ def build_sections(snapshot_id):
     nh = [f for f in facilities if f.kind == "nursing_home"]
     fq = [f for f in facilities if f.kind == "fqhc"]
 
-    rel_text, rel_rows = relationships.build_section([(c.fips, c.data) for c in counties])
+    rel_text, rel_rows = relationships.build_section([(c.fips, c.data) for c in counties],
+                                                     overall="package" if states else "national")
     sections = [
         {"key": "counties", "label": "Counties", "rows": len(county_rows),
          "text": _csv([h for h, _ in COUNTY_COLS], county_rows)},
@@ -200,12 +210,12 @@ def build_sections(snapshot_id):
                         r3(f.lon), r3(f.lat)] for f in nh])},
         {"key": "tracts", "label": "Census tracts", "rows": len(tracts), "text": _tract_text(tracts)},
     ]
-    sites = [x for x in _env_sites() if x["k"] in ("npl", "sf")]
+    sites = [x for x in _env_sites() if x["k"] in ("npl", "sf") and in_scope(x.get("f"))]
     if sites:
         sections.insert(5, {"key": "contaminated_sites", "label": "Superfund sites", "rows": len(sites),
                             "text": _csv(["kind", "name", "county_fips", "status", "lon", "lat"],
                                          [[x["k"], x["n"], x["f"], x["v"], round(x["p"][0], 2), round(x["p"][1], 2)] for x in sites])})
-    plants = _plants()
+    plants = [p for p in _plants() if in_scope(p.get("f"))]
     if plants:
         sections.insert(5, {"key": "power_plants", "label": "Power plants", "rows": len(plants),
                             "text": _csv(["plant", "name", "county_fips", "tech", "mw", "status", "lon", "lat"],
@@ -258,18 +268,41 @@ def _methodology(snap):
     return "\n".join(lines)
 
 
-_cache = {}
+_cache = {}          # LRU: (snap id, budget, scope json) -> package
+_CACHE_MAX = 4
 _lock = threading.Lock()
 
 
-def get_package(snap: ContextSnapshot):
-    """Return the cached package for a snapshot: text, sections, sizes, trim notes."""
-    key = (snap.id, TOKEN_BUDGET)
+def normalize_scope(scope):
+    """None = the full national package. Otherwise {label, sections?, states?}, with unknown keys dropped."""
+    if not isinstance(scope, dict):
+        return None
+    sections = [str(x) for x in scope.get("sections") or []] or None
+    states = sorted({str(x).upper() for x in scope.get("states") or []}) or None
+    if not sections and not states:
+        return None
+    return {"label": str(scope.get("label") or "Custom package")[:80], "sections": sections, "states": states}
+
+
+def get_package(snap: ContextSnapshot, scope=None):
+    """Return the cached package for a snapshot (optionally scoped): text, sections, sizes, trim notes."""
+    scope = normalize_scope(scope)
+    key = (snap.id, TOKEN_BUDGET, json.dumps(scope, sort_keys=True))
     with _lock:
         if key in _cache:
+            _cache[key] = _cache.pop(key)   # mark as most recently used
             return _cache[key]
-    sections = build_sections(snap.id)
-    head = "# verybiggis national community context package (healthcare, economy, housing, energy, environment, education, resilience, public investment)\n\n" + _methodology(snap) + "\n\n" + LEGEND
+    sections = build_sections(snap.id, states=scope and scope["states"])
+    if scope and scope["sections"]:
+        keep = set(scope["sections"])
+        sections = [s for s in sections if s["key"] in keep]
+    if scope:
+        title = (f"# verybiggis context package: {scope['label']} "
+                 f"({'tables: ' + ', '.join(s['key'] for s in sections)})\n"
+                 "This package is deliberately scoped: it covers only the places and tables listed here.")
+    else:
+        title = "# verybiggis national community context package (healthcare, economy, housing, energy, environment, education, resilience, public investment)"
+    head = title + "\n\n" + _methodology(snap) + "\n\n" + LEGEND
     cpt = chars_per_token()
     budget_chars = int(TOKEN_BUDGET * cpt)
     notes = []
@@ -302,10 +335,14 @@ def get_package(snap: ContextSnapshot):
         "fips": {fips: f"{name}, {st}" for fips, name, st in CountyHealth.query.with_entities(
             CountyHealth.fips, CountyHealth.name, CountyHealth.st).filter_by(snapshot_id=snap.id)},
         "built_at": snap.built_at.strftime("%Y-%m-%d"),
+        "scope": scope["label"] if scope else None,
     }
+    if scope and scope["states"]:
+        pkg["fips"] = {k: v for k, v in pkg["fips"].items() if v.rsplit(", ", 1)[-1] in scope["states"]}
     with _lock:
-        _cache.clear()
         _cache[key] = pkg
+        while len(_cache) > _CACHE_MAX:
+            _cache.pop(next(iter(_cache)))
     return pkg
 
 

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from extensions import csrf, db
 from health_context import FORMULAS as HEALTH_FORMULAS, latest_snapshot
 from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, utcnow
-from research_context import COUNTY_COLS, DATASETS, get_package
+from research_context import COUNTY_COLS, DATASETS, get_package, normalize_scope
 from openai_client import chat_json as openai_chat_json
 from subq_client import SubQError, chat_json
 
@@ -167,10 +167,11 @@ SCHEMA = {
 }
 
 SYSTEM_PROMPT = """You are verybiggis, a geographic intelligence analyst for U.S. communities: healthcare access,
-economy, housing, energy and environment. You are given ONE complete national context package: every U.S. county with
+economy, housing, energy and environment. You are given ONE complete context package (normally national: every U.S. county with
 health-workforce, vulnerability, facility, economic, housing, energy and EPA environmental indicators, every CMS hospital, every HRSA
 health-center site, every CMS nursing home, every EIA power plant of 1 MW or more, every EPA Superfund site and every census
-tract's social-vulnerability profile, all sourced through GeoAmCan. Analyse across the whole package at once:
+tract's social-vulnerability profile; some packages are scoped to fewer places or tables and say so), all sourced through
+GeoAmCan. Analyse across the whole package at once:
 compare places nationally, find regional patterns, and use tracts or facility rows when they sharpen a finding.
 
 Rules:
@@ -241,6 +242,9 @@ def _user_tail(question, ctx, history, pkg):
     sel = ctx.get("selection")
     if isinstance(sel, str) and sel in pkg["fips"]:
         parts.append(f"## Map selection\nThe user currently has {pkg['fips'][sel]} (FIPS {sel}) selected.")
+    if pkg.get("scope"):
+        parts.append(f"## Package scope\nThis package covers only {pkg['scope']}. Compare against medians within it, "
+                     "and do not claim national coverage.")
     parts.append(f"## Question\n{question}")
     return "\n\n".join(parts)
 
@@ -352,6 +356,7 @@ def _validate(raw, pkg, question, usage, model, latency_s):
         "latency_s": round(latency_s, 1), "window": SUBQ_WINDOW,
         "sections": [{k: s[k] for k in ("key", "label", "rows", "est_tokens")} for s in pkg["sections"]],
         "rows": total_rows, "snapshot": pkg["snapshot_id"], "built_at": pkg["built_at"],
+        "scope": pkg.get("scope"),
     }
     tokens_txt = (f"{prompt_tokens:,} tokens sent to SubQ Savant (measured)" if prompt_tokens
                   else f"≈ {pkg['est_tokens']:,} tokens (estimated)")
@@ -434,8 +439,9 @@ def _execute(app, row_id):
     stop = threading.Event()
     threading.Thread(target=_heartbeat, args=(app, row_id, stop), daemon=True).start()
     try:
-        pkg = get_package(db.session.get(ContextSnapshot, row.snapshot_id))
+        pkg = get_package(db.session.get(ContextSnapshot, row.snapshot_id), job.get("scope"))
         db.session.execute(text("UPDATE research_requests SET context_chars=:c WHERE id=:i"), {"c": pkg["chars"], "i": row_id})
+        state["est_tokens"] = pkg["est_tokens"]
         _save_progress(row_id, state)
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": pkg["text"] + "\n\n" + _user_tail(job.get("question") or row.question,
@@ -577,6 +583,11 @@ def _elapsed_since(iso_or_dt):
     return max(0, round((utcnow() - dt).total_seconds()))
 
 
+def _job_tokens(row):
+    """Estimated input size of one running job's own package, recorded when it started (no package build here)."""
+    return (row.progress or {}).get("est_tokens")
+
+
 def _live_fields(row, eta):
     p = row.progress or {}
     return {"phase": p.get("phase") or "sending", "elapsed": _elapsed_since(p.get("started") or row.heartbeat_at),
@@ -617,9 +628,10 @@ def _follow_job(row_id, ctx_info):
         time.sleep(2)
 
 
-def _enqueue(ip, public_q, snap_id, selection, ctx):
+def _enqueue(ip, public_q, snap_id, selection, ctx, scope=None):
     """Returns (mode, row_id_or_cached_row): cached | shared | replaced | queued."""
-    key = _cache_key(public_q, snap_id, selection, [])
+    scope = normalize_scope(scope)
+    key = _cache_key(public_q, snap_id, selection, [], scope)
     hit = _cached(key)
     if hit:
         return "cached", hit
@@ -632,6 +644,8 @@ def _enqueue(ip, public_q, snap_id, selection, ctx):
         db.session.commit()
         return "shared", leader.id
     job = {"question": public_q, "ctx": {"selection": selection, "topic": ctx.get("topic"), "year": ctx.get("year")}}
+    if scope:
+        job["scope"] = scope
     mine = (ResearchRequest.query.filter_by(ip_hash=ip, status="queued").order_by(ResearchRequest.id).first())
     if mine:  # refine while waiting: keep the place in line, swap the question
         mine.question, mine.cache_key, mine.job, mine.heartbeat_at = public_q, key, job, now
@@ -762,8 +776,10 @@ def _replay(result):
     yield _sse("result", result)
 
 
-def _cache_key(q, snap_id, selection, history):
-    return hashlib.sha256(json.dumps([q.lower(), snap_id, selection, history]).encode()).hexdigest()
+def _cache_key(q, snap_id, selection, history, scope=None):
+    if not scope:  # unchanged for national jobs, so existing cached answers still match
+        return hashlib.sha256(json.dumps([q.lower(), snap_id, selection, history]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([q.lower(), snap_id, selection, history, scope], sort_keys=True).encode()).hexdigest()
 
 
 def _cached(key):
@@ -926,7 +942,8 @@ def public_status():
         except Exception:  # noqa: BLE001
             pkg = None
     out = {
-        "now": [{"id": r.id, "question": r.question, **_live_fields(r, eta)} for r in running],
+        "now": [{"id": r.id, "question": r.question, "scope": _scope_label(r),
+                 "est_tokens": _job_tokens(r), **_live_fields(r, eta)} for r in running],
         "line": [{"id": r.id, "position": i + 1, "question": r.question, "waiting": _elapsed_since(r.created_at)}
                  for i, r in enumerate(waiting)],
         "cooldown": _cooldown_left(now),
@@ -947,6 +964,10 @@ def public_status():
     return resp
 
 
+def _scope_label(r):
+    return ((r.job or {}).get("scope") or {}).get("label")
+
+
 def _history_row(r):
     res = r.result or {}
     ctx = res.get("context") or {}
@@ -955,7 +976,7 @@ def _history_row(r):
             "reasoning_tokens": ctx.get("reasoning_tokens"), "latency_s": round((r.latency_ms or 0) / 1000),
             "topics": res.get("topics") or result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")),
             "flagged": len(res.get("flagged") or []), "standouts": len(res.get("standouts") or []),
-            "relationship": bool(res.get("relationship"))}
+            "relationship": bool(res.get("relationship")), "scope": _scope_label(r)}
 
 
 def _done_query():
@@ -967,7 +988,7 @@ def _mini(r):
     """Public SubQ stats for one analysis (shown under each stand-out fact)."""
     res = r.result or {}
     ctx = res.get("context") or {}
-    return {"id": r.id, "title": res.get("title"), "prompt_tokens": r.prompt_tokens,
+    return {"id": r.id, "title": res.get("title"), "prompt_tokens": r.prompt_tokens, "scope": _scope_label(r),
             "reasoning_tokens": ctx.get("reasoning_tokens"), "latency_s": round((r.latency_ms or 0) / 1000),
             "topics": res.get("topics") or result_topics(res.get("metric"), res.get("relationship"), res.get("standouts"))}
 
@@ -1021,7 +1042,7 @@ def research_job(rid):
     if not row or row.context_chars is None and row.status not in ("queued", "running"):
         return jsonify(error="Not found"), 404
     try:
-        ctx_info = _ctx_info(get_package(db.session.get(ContextSnapshot, row.snapshot_id)))
+        ctx_info = _ctx_info(get_package(db.session.get(ContextSnapshot, row.snapshot_id), (row.job or {}).get("scope")))
     except Exception:  # noqa: BLE001
         ctx_info = None
     return Response(stream_with_context(_follow_job(rid, ctx_info)), mimetype="text/event-stream",
@@ -1127,8 +1148,11 @@ def queue_studies(studies, echo=print):
         if not q:
             continue
         ip = "curator-" + hashlib.sha256(q.lower().encode()).hexdigest()[:40]
-        mode, ref = _enqueue(ip, q, snap.id, None, {"topic": st.get("topic")})
+        scope = normalize_scope(st.get("scope"))
+        if scope:
+            ip = "curator-" + hashlib.sha256((q.lower() + json.dumps(scope, sort_keys=True)).encode()).hexdigest()[:40]
+        mode, ref = _enqueue(ip, q, snap.id, None, {"topic": st.get("topic")}, scope)
         rid = ref if isinstance(ref, int) else ref.id
-        echo(f"{mode:8} #{rid}  [{st.get('topic')}] {q}")
+        echo(f"{mode:8} #{rid}  [{st.get('topic')}] {('{' + scope['label'] + '} ') if scope else ''}{q}")
         out.append((mode, rid))
     return out

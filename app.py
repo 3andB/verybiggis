@@ -112,6 +112,21 @@ def queue_studies_cmd(path):
     queue_studies(json.load(open(path)), echo=click.echo)
 
 
+@app.cli.command("package-size")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False))
+def package_size_cmd(path):
+    """Dry run: print the estimated SubQ input size of each study's package scope."""
+    import json
+    from health_context import latest_snapshot
+    from research_context import get_package, normalize_scope
+    snap = latest_snapshot()
+    for st in json.load(open(path)):
+        scope = normalize_scope(st.get("scope"))
+        pkg = get_package(snap, scope)
+        secs = ", ".join(f"{s['key']} {s['est_tokens'] // 1000}K" for s in pkg["sections"])
+        click.echo(f"{pkg['est_tokens']:>10,}  {scope['label'] if scope else 'National, all tables'}  [{secs}]")
+
+
 @app.cli.command("geoamcan-export-check")
 @click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
 @click.option("--datasets", default="acs")

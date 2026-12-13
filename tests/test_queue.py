@@ -143,3 +143,39 @@ def test_curated_studies_never_expire_but_visitor_questions_do(jobs):
     db.session.commit()
     assert db.session.get(ResearchRequest, visitor).status == "error"
     assert db.session.get(ResearchRequest, curated).status == "queued"
+
+
+def test_scoped_study_stores_scope_and_gets_its_own_cache_key(jobs, monkeypatch):
+    monkeypatch.setattr(research, "_cached", lambda key: None)
+
+    class Snap:
+        id = 5
+    monkeypatch.setattr(research, "latest_snapshot", lambda: Snap)
+    scope = {"label": "West Virginia", "states": ["wv"], "junk": 1}
+    out = research.queue_studies([{"topic": "health", "question": "Same study?"},
+                                  {"topic": "health", "question": "Same study?", "scope": scope}], echo=lambda *_: None)
+    jobs.made += [rid for _, rid in out]
+    plain, scoped = (db.session.get(ResearchRequest, rid) for _, rid in out)
+    assert out[0][1] != out[1][1] and plain.cache_key != scoped.cache_key
+    assert "scope" not in plain.job
+    assert scoped.job["scope"] == {"label": "West Virginia", "sections": None, "states": ["WV"]}
+
+
+def test_scoped_package_keeps_only_its_states_and_tables():
+    from app import app
+    from health_context import latest_snapshot
+    from research_context import get_package, normalize_scope
+    assert normalize_scope(None) is None and normalize_scope({"label": "x"}) is None
+    with app.app_context():
+        _check_scoped_packages(latest_snapshot(), get_package)
+
+
+def _check_scoped_packages(snap, get_package):
+    if not snap:
+        return
+    wv = get_package(snap, {"label": "West Virginia", "states": ["WV"]})
+    assert wv["fips"] and all(f.startswith("54") for f in wv["fips"])
+    assert wv["scope"] == "West Virginia" and "covers only" in wv["text"][:400]
+    lean = get_package(snap, {"label": "Counties only", "sections": ["counties", "relationships"]})
+    assert [s["key"] for s in lean["sections"]] == ["counties", "relationships"]
+    assert wv["est_tokens"] < lean["est_tokens"] < get_package(snap)["est_tokens"]
