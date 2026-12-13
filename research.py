@@ -442,6 +442,7 @@ def _execute(app, row_id):
         pkg = get_package(db.session.get(ContextSnapshot, row.snapshot_id), job.get("scope"))
         db.session.execute(text("UPDATE research_requests SET context_chars=:c WHERE id=:i"), {"c": pkg["chars"], "i": row_id})
         state["est_tokens"] = pkg["est_tokens"]
+        state["sections"] = [{k: s[k] for k in ("key", "label", "rows", "est_tokens")} for s in pkg["sections"]]
         _save_progress(row_id, state)
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": pkg["text"] + "\n\n" + _user_tail(job.get("question") or row.question,
@@ -942,8 +943,8 @@ def public_status():
         except Exception:  # noqa: BLE001
             pkg = None
     out = {
-        "now": [{"id": r.id, "question": r.question, "scope": _scope_label(r),
-                 "est_tokens": _job_tokens(r), **_live_fields(r, eta)} for r in running],
+        "now": [{"id": r.id, "question": r.question, "scope": _scope_label(r), "est_tokens": _job_tokens(r),
+                 "sections": (r.progress or {}).get("sections"), **_live_fields(r, eta)} for r in running],
         "line": [{"id": r.id, "position": i + 1, "question": r.question, "waiting": _elapsed_since(r.created_at)}
                  for i, r in enumerate(waiting)],
         "cooldown": _cooldown_left(now),

@@ -116,7 +116,7 @@ export function TitleBar({ topicName }) {
   const now = st?.now?.[0];
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
   const reading = now ? now.reasoning_chunks * TOK_PER_CHUNK : 0;
-  const tokens = useCountUp(now ? (st.package?.est_tokens || 0) + reading : null);
+  const tokens = useCountUp(now ? (now.est_tokens || st.package?.est_tokens || 0) + reading : null);
   const pos = at && at.i >= 0 ? at.i : (st?.latest || []).findIndex(r => r.id === ma?.id);
   const playPause = () => (story?.playing ? pauseStory() : playShow());
   return html`<div class="titlebar">

@@ -78,7 +78,9 @@ function NowView({ st }) {
   useEffect(() => { const i = setInterval(() => setSlide(x => x + 1), 2200); return () => clearInterval(i); }, []);
   if (!st) return html`<p class="muted">Connecting…</p>`;
   const now = st.now?.[0];
-  const pkg = st.package;
+  // A running scoped study reads its own (smaller) package, not the full national one.
+  const pkg = now?.sections ? { ...st.package, est_tokens: now.est_tokens, sections: now.sections,
+    samples: (st.package?.samples || []).filter(x => now.sections.some(s => s.label === x.label)) } : st.package;
   const drift = (Date.now() - st.receivedAt) / 1000;
   const rows = k => pkg?.sections?.find(s => s.key === k)?.rows || 0;
   const tape = (pkg?.samples || []).flatMap(s => [`── ${s.label} · ${fmt.int(s.rows)} rows ──`, s.header, ...s.lines.slice(0, 5)]);
@@ -88,6 +90,7 @@ function NowView({ st }) {
   return html`<section class="sq-now">
     <p class="sq-kicker">${now ? html`<span class="ps-dot is-live"></span> Live analysis` : 'Every question reads all of this'}</p>
     <h2 class="sq-q">${now ? `“${now.question}”` : 'One question. The whole country. One pass.'}</h2>
+    ${now?.scope && html`<p class="sq-scale">Package for this study: <strong>${now.scope}</strong></p>`}
     ${pkg && html`<div class="sq-counters">
       <${Counter} big value=${pkg.est_tokens} label="tokens in one context" />
       <${Counter} value=${rows('counties')} label="counties" />

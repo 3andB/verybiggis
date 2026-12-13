@@ -90,14 +90,14 @@ export function SubQWindow() {
   useEffect(() => { if (id) fetchPublicResult(id).then(setR, () => setR(null)); }, [id]);
   const now = st?.now?.[0];
   const ctx = r?.context;
-  const tokens = useCountUp(now ? (st.package?.est_tokens || 0) : ctx?.prompt_tokens || null);
+  const tokens = useCountUp(now ? (now.est_tokens || st.package?.est_tokens || 0) : ctx?.prompt_tokens || null);
   const reasoning = useCountUp(now ? now.reasoning_chunks * TOK_PER_CHUNK : ctx?.reasoning_tokens || null);
   const answer = useCountUp(now ? now.tokens || 0 : ctx?.completion_tokens || null);
   if (!st && !r) return null;
   const toggle = () => { localStorage.setItem('vbg.subqwin', open ? 'closed' : 'open'); setOpen(!open); };
   const more = () => openModal('subq', now ? { tab: 'now' } : { tab: 'past', id });
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
-  const sections = now ? st.package?.sections || [] : ctx?.sections || [];
+  const sections = now ? now.sections || st.package?.sections || [] : ctx?.sections || [];
   const s = sections;
 
   if (!open) {
@@ -120,11 +120,11 @@ export function SubQWindow() {
   return html`<section class=${`subq-win float-panel ${now ? 'is-live' : ''}`} aria-label="SubQ analysis">
     <header class="sw-head">
       <span class=${`ps-dot ${now ? 'is-live' : 'is-on'}`}></span>
-      <div><strong>SubQ Savant analysis</strong><small>${now ? 'Live now' : r ? r.title : 'subq-savant-1.4'}</small></div>
+      <div><strong>SubQ Savant analysis</strong><small>${now ? `Live now${now.scope ? ` · ${now.scope}` : ''}` : r ? r.title : 'subq-savant-1.4'}</small></div>
       <button class="icon-btn" aria-label="Minimise SubQ analysis" onClick=${toggle}><${Icon} name="chevD" size=${16} /></button>
     </header>
     <div class="sw-body">
-      ${s.length > 0 && html`<${Gauge} sections=${s} used=${now ? st.package?.est_tokens : ctx?.prompt_tokens} />`}
+      ${s.length > 0 && html`<${Gauge} sections=${s} used=${now ? now.est_tokens || st.package?.est_tokens : ctx?.prompt_tokens} />`}
       <div class="sw-stats">
         <div><b>${tok(tokens)}</b><span>${now ? 'tokens in context' : 'tokens read'}</span></div>
         <div><b>${tok(reasoning)}</b><span>reasoning tokens</span></div>
