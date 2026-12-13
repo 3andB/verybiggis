@@ -7,16 +7,19 @@ import { formatMetric } from '../../data/research.js';
 import { fmt } from '../../lib/util.js';
 import { Icon } from '../ui/Icon.js';
 
-const GROUPS = [
+export const GROUPS = [
   ['Healthcare', ['shortage', 'providers', 'drive', 'uninsured']],
   ['Economy', ['econDistress', 'unemployment', 'income']],
   ['Housing', ['housingPressure', 'housingBurden', 'homeValue']],
   ['Energy', ['energyTransition', 'cleanShare', 'energyPer1k', 'queueMW']],
   ['Environment', ['envBurden', 'toxicLbsPer1k', 'unhealthyDays', 'superfundNPL']],
+  ['Education', ['eduGap', 'bachelorsPlus', 'childPoverty', 'noHSDiploma']],
+  ['Resilience', ['resilienceRisk', 'nriRisk', 'ealPerCap', 'stormDamage5y']],
+  ['Investment', ['investGap', 'investPerCap']],
 ];
 
 // Share of counties with a lower value (0-100).
-function pctRank(model, id, v) {
+export function pctRank(model, id, v) {
   const key = `_sorted_${id}`;
   if (!model[key]) model[key] = model.counties.map(c => c.m[id]).filter(x => x != null).sort((a, b) => a - b);
   const arr = model[key];

@@ -24,7 +24,7 @@ export const app = createStore({
   topic: 'explore',
   metric: 'density',
   year: 2024,
-  layers: { choropleth: true, extrude: true, heatmap: false, facilities: false, boundaries: true, drivetime: false, terrain: false, neighborhood: false, plants: true, envsites: true, labels: true },
+  layers: { choropleth: true, extrude: true, heatmap: false, facilities: false, boundaries: true, terrain: false, plants: true, envsites: true, labels: true },
   level: 'national',
   selected: null,          // fips of selected community
   compareWith: null,       // fips of comparison community
@@ -34,6 +34,7 @@ export const app = createStore({
   highlightQuestion: null, // the question whose answer is on the map
   bivar: null, // {x, y}: two indicators on one map
   highlightNote: null, // {fact, why} for a clicked stand-out fact
+  pendingPlay: null, // Library → map: the analysis to play on arrival
   story: null, // analysis replay {resp, scenes, i, playing, auto}
   storyTopics: [], // topics the result on the map touches (sidebar highlight)
   reveal: 1, // 0..1 animated fill-in of the county layer

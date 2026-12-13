@@ -2,13 +2,12 @@
 import { html, useEffect, useMemo, useRef, useState } from '../lib/preact.js';
 import { useApp, app, toast, openModal } from '../state/store.js';
 import { useServices } from '../state/services.js';
-import { mapApi, selectCommunity, clearHighlights, fitFips, recenterOnSelection, pauseStory, pauseFactTour, animateReveal, stepLayer, playLayers, pauseLayers } from '../state/actions.js';
+import { stopStory, playShow, mapApi, selectCommunity, clearHighlights, fitFips, recenterOnSelection, pauseStory, pauseFactTour, animateReveal, stepLayer, playLayers, pauseLayers } from '../state/actions.js';
 import { Icon, Logo, PoweredBy } from '../components/ui/Icon.js';
 import { IconButton } from '../components/ui/controls.js';
-import { initials } from '../components/ui/chrome.js';
 import { MapView, VIEWS } from '../components/map/MapView.js';
-import { countyLayer, outlineLayer, heatLayer, facilityLayer, drivetimeLayer, neighborhoodLayer, labelLayer, placeLabels, energyLayer, envLayer, makePulse } from '../components/map/layers.js';
-import { NavControls, LayerPanel, TimeSlider, Legend, CompassRose, tooltipHTML } from '../components/map/controls.js';
+import { countyLayer, outlineLayer, heatLayer, facilityLayer, labelLayer, placeLabels, energyLayer, envLayer, makePulse, TECH_COLORS, RADAR } from '../components/map/layers.js';
+import { NavControls, LayerPanel, MapKey, CompassRose, tooltipHTML } from '../components/map/controls.js';
 import { BivarLegend } from '../components/map/bivariate.js';
 import { AskPanel } from '../components/research/AskPanel.js';
 import { PublicStage, TitleBar, SubQMini } from '../components/research/PublicStage.js';
@@ -23,12 +22,18 @@ import { formatMetric } from '../data/research.js';
 import { fmt } from '../lib/util.js';
 
 const NAV = [...TOPICS.map(t => ({ id: t.id, label: t.name, icon: t.icon, href: t.id === 'explore' ? '#explore' : `#explore-${t.id}` })),
-  { id: 'saved', label: 'Saved Research', icon: 'bookmark', href: '#saved', sep: true }, { id: 'settings', label: 'Settings', icon: 'settings', href: '#account' }];
+  { id: 'library', label: 'Library', icon: 'bookmark', href: '#library', sep: true }];
 
 export function Workspace() {
   const { geo } = useServices();
+  useEffect(() => () => stopStory(), []);   // leaving the map ends the replay; coming back starts the show again
   const model = geo.model;
   const s = useApp();
+  // The Explore item in the sidebar also (re)starts the show; on first arrival the public-status poller starts it.
+  const mounted = useRef(false);
+  useEffect(() => { if (mounted.current && s.topic === 'explore' && !app.get().story?.playing) playShow(); mounted.current = true; }, [s.topic]);
+  // No timeline control: each layer shows its latest data year (replays may still animate years).
+  useEffect(() => { const r = METRICS[s.metric]?.timeline?.range; if (r && !app.get().story) app.set({ year: r[1] }); }, [s.metric]);
   const [api, setApi] = useState(null);
   const [cam, setCam] = useState({ bearing: VIEWS.national.bearing, pitch: VIEWS.national.pitch, zoom: 3.5 });
   const [layerOpen, setLayerOpen] = useState(false);
@@ -55,13 +60,11 @@ export function Workspace() {
   const layers = useMemo(() => {
     const out = [];
     const fade = s.layers.terrain ? 0.45 : s.layers.heatmap ? 0.45 : 1;
-    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1 && s.level !== 'neighborhood', highlights: s.highlights, selected: s.selected, compare: s.compareWith, dimOthers: s.level === 'neighborhood', bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
-    if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));
-    if (s.level === 'neighborhood' && selectedC) out.push(neighborhoodLayer({ county: selectedC, metric: s.metric, year: s.year }));
-    if (s.layers.drivetime && selectedC && s.topic === 'healthcare') out.push(drivetimeLayer({ county: selectedC }));
-    if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: s.level === 'national' ? 0.8 : 1.4 }));
+    if (s.layers.choropleth) out.push(countyLayer({ geo: geo.geo, model, metric: s.metric, year: s.year, extrude: s.layers.extrude && fade === 1, highlights: s.highlights, selected: s.selected, compare: s.compareWith, bivar: s.bivar, reveal: s.reveal, fade, elevationScale: (s.layers.heatmap ? 0.35 : 1) * Math.min(1, Math.max(0.25, 2 ** (3.8 - cam.zoom))) }));
+    if (s.layers.facilities && s.topic === 'healthcare') out.push(facilityLayer({ model, types: Object.keys(FACILITY_TYPES), radius: cam.zoom < 5 ? 0.8 : 1.4 }));
     if (s.layers.plants && s.topic === 'energy' && plants) out.push(energyLayer({ plants, zoom: cam.zoom }));
     if (s.layers.envsites && s.topic === 'environment' && envSites) out.push(envLayer({ sites: envSites, zoom: cam.zoom }));
+    if (s.layers.heatmap) out.push(heatLayer({ model, year: s.year, metric: s.metric }));   // on top of the data, under outlines and labels
     out.push(outlineLayer({ geo: geo.geo, fips: [s.selected], color: [252, 236, 200], width: 2.6, id: 'sel-outline' }));
     out.push(outlineLayer({ geo: geo.geo, fips: [s.compareWith], color: [95, 220, 211], width: 2.6, id: 'cmp-outline' }));
     if (s.layers.labels) out.push(...placeLabels({ geo: geo.geo, zoom: cam.zoom }));
@@ -71,7 +74,7 @@ export function Workspace() {
     if (cc) labels.push({ position: [cc.lon, cc.lat, 4000], text: `${cc.name}, ${cc.st}`, offset: [0, -26] });
     if (labels.length) out.push(labelLayer({ items: labels, size: 14 }));
     return out;
-  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.level, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
+  }, [s.layers, s.metric, s.year, s.highlights, s.selected, s.compareWith, s.bivar, s.reveal, s.topic, cam.zoom, plants, envSites]);
 
   const onClick = info => {
     if (info?.layer?.id === 'counties' && info.object) selectCommunity(info.object.id, { fly: false });
@@ -87,23 +90,7 @@ export function Workspace() {
       : tooltipHTML(FACILITY_TYPES[object.type].label, [['County', model.byFips.get(object.fips)?.name || '']], 'Illustrative location');
     if (layer.id === 'energy-plants') { const c = model.byFips.get(object.f); return tooltipHTML(object.n || 'Power plant', [['Technology', object.t.replace(/_/g, ' ')], ['Capacity', `${fmt.int(object.mw)} MW`], ['Status', object.s], ['County', c ? `${c.name}, ${c.st}` : '—']], 'EIA-860M, October 2026'); }
     if (layer.id === 'env-sites') { const c = model.byFips.get(object.f); const kind = { npl: 'Superfund priority site (NPL)', sf: 'Superfund site', bf: 'Brownfield property', tri: 'Toxic release facility (TRI 2024)' }[object.k]; return tooltipHTML(object.n || kind, [['Type', kind], [object.k === 'tri' ? 'Released' : 'Status', object.k === 'tri' ? `${fmt.int(object.v)} lb` : (object.v || '—')], ['County', c ? `${c.name}, ${c.st}` : '—']], 'U.S. EPA via GeoAmCan'); }
-    if (layer.id === 'drivetime') return tooltipHTML(`${object.minutes}-minute drive`, [], 'Illustrative drive-time area');
     return null;
-  };
-
-  const setLevel = lv => {
-    app.set({ level: lv, layers: lv === 'neighborhood' ? { ...s.layers, choropleth: true } : s.layers });
-    if (!api) return;
-    if (lv === 'national') { api.home(); return; }
-    if (!selectedC) return;
-    if (lv === 'state') { const b = geo.stateBounds(selectedC.fips.slice(0, 2)); api.fitBounds(b, { maxZoom: 7, pitch: 40 }); }
-    if (lv === 'county') fitFips([selectedC.fips], { maxZoom: 8, pitch: 45 });
-    if (lv === 'neighborhood') fitFips([selectedC.fips], { maxZoom: 10, pitch: 58, padding: 30 });
-  };
-
-  const onPick = r => {
-    if (r.kind === 'state') { api?.fitBounds(geo.stateBounds(r.fips), { maxZoom: 7 }); app.set({ level: 'state' }); }
-    else selectCommunity(r.fips);
   };
 
   // Highlighted places (facts, findings, replays) pulse and are named on the map.
@@ -140,9 +127,10 @@ export function Workspace() {
 
   const panelOpen = s.panelOpen && !s.mapFull;
   const openSheet = tab => { if (!tab) return setSheet(false); app.set({ sheetTab: tab, mobileSheet: true }); };
-  const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'drivetime' && v && !s.selected) toast('Select a community to see its drive-time areas'); if (id === 'terrain') api?.setPitch(v ? 60 : VIEWS.national.pitch); };
-  const legend = s.bivar ? html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`
-    : html`<${Legend} metric=${s.metric} model=${model} year=${s.year} note=${s.layers.terrain ? 'Shaded relief: real elevation (AWS Terrain Tiles, USGS/SRTM)' : undefined} />`;
+  const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'terrain') api?.setPitch(v ? 60 : VIEWS.national.pitch); };
+  const legend = html`<${MapKey} metric=${s.metric} model=${model} year=${s.year} layers=${s.layers} topic=${s.topic} highlights=${s.highlights.length}
+    selected=${s.selected} compare=${s.compareWith} facilityTypes=${FACILITY_TYPES} techColors=${TECH_COLORS} radar=${RADAR}
+    bivar=${s.bivar} BivarView=${() => s.bivar && html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`} />`;
 
   return html`<div class=${`ws ${s.sidebarCollapsed ? 'side-collapsed' : ''} ${s.mapFull ? 'is-full' : ''} ${panelOpen ? 'panel-open' : ''} ${mobileSheet ? 'sheet-open' : ''}`} style=${`--panel-w:${panelW}px`}>
     <aside class="ws-side" aria-label="Workspace navigation">
@@ -153,9 +141,6 @@ export function Workspace() {
       </nav>
       <div class="ws-side-foot">
         ${!s.sidebarCollapsed && html`<${PoweredBy} variant="stack" />`}
-        <a class="ws-user" href=${s.user.guest ? '#signin' : '#account'} title=${s.user.guest ? 'Sign in' : s.user.name}>
-          <span class="avatar">${s.user.guest ? html`<${Icon} name="user" size=${18} />` : initials(s.user.name)}</span><span>${s.user.guest ? 'Guest · Sign in' : s.user.name}</span>
-        </a>
         <button class="ws-collapse" onClick=${() => { app.set({ sidebarCollapsed: !s.sidebarCollapsed }); setTimeout(() => api?.resize(), 320); }} aria-label=${s.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <${Icon} name=${s.sidebarCollapsed ? 'chevR' : 'chevL'} size=${18} /><span>Collapse</span>
         </button>
@@ -200,7 +185,6 @@ export function Workspace() {
       <div class="ws-bottom">
         <button class=${`btn btn-ghost btn-sm layers-btn ${layerOpen ? 'is-active' : ''}`} onClick=${() => setLayerOpen(!layerOpen)} aria-expanded=${String(layerOpen)} title="Map overlays"><${Icon} name="layers" size=${17} /><span>Overlays</span></button>
         ${legend}
-        <${TimeSlider} year=${s.year} metric=${s.metric} onChange=${y => app.set({ year: y })} />
       </div>
       ${!panelOpen && !s.mapFull && html`<button class="panel-reopen btn btn-primary" onClick=${() => { app.set({ panelOpen: true }); setTimeout(() => api?.resize(), 50); }}><${Icon} name="spark" size=${18} /><span>Ask verybiggis</span></button>`}
       `}
@@ -229,7 +213,6 @@ export function Workspace() {
               class=${s.topic === n.id ? 'is-on' : s.storyTopics.includes(n.id) ? 'is-also' : ''}><${Icon} name=${n.icon} size=${15} />${n.label}</a>`)}</nav>
             <${LayerChips} topic=${topic} metric=${s.metric} bivar=${s.bivar} />
             ${legend}
-            <${TimeSlider} year=${s.year} metric=${s.metric} onChange=${y => app.set({ year: y })} />
             <${LayerPanel} topic=${s.topic} layers=${s.layers} metric=${s.metric} metrics=${[]} inline onMetric=${() => {}} onClose=${() => {}} onToggle=${onToggle} />
           </div>` : html`<div class="sheet-scroll thin-scroll">
             ${CONFIG.research === 'live' && html`<${PublicStage} />`}

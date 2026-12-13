@@ -3,8 +3,8 @@ import { html, useState, useEffect, useRef } from '../../lib/preact.js';
 import { Icon } from '../ui/Icon.js';
 import { IconButton, Toggle } from '../ui/controls.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
-import { YEARS } from '../../data/model.js';
 import { formatMetric } from '../../data/research.js';
+import { sortedValues } from './layers.js';
 import { ramp, rgb } from '../../lib/util.js';
 
 export function NavControls({ api, bearing = 0, pitch = 0, full, onFull }) {
@@ -34,20 +34,11 @@ export function CompassRose({ bearing = 0, pitch = 0, onClick }) {
   </button>`;
 }
 
-export function LevelSwitch({ level, onChange, canDrill }) {
-  const opts = [['national', 'National'], ['state', 'State'], ['county', 'County'], ['neighborhood', 'Neighborhood']];
-  return html`<div class="level-switch" role="radiogroup" aria-label="Geographic level">
-    ${opts.map(([v, l]) => html`<button role="radio" aria-checked=${String(level === v)} class=${level === v ? 'is-on' : ''}
-      disabled=${v !== 'national' && !canDrill} title=${v !== 'national' && !canDrill ? 'Select a community on the map first' : l} onClick=${() => onChange(v)}>${l}</button>`)}
-  </div>`;
-}
-
 export const LAYER_DEFS = [
   { id: 'choropleth', label: 'Data shading', icon: 'hex' },
   { id: 'extrude', label: 'Extruded 3D data', icon: 'cube' },
   { id: 'heatmap', label: 'Population heatmap', icon: 'heat' },
   { id: 'facilities', label: 'Healthcare facilities', icon: 'pin', topics: ['healthcare'] },
-  { id: 'drivetime', label: 'Drive-time areas', icon: 'route', topics: ['healthcare'] },
   { id: 'plants', label: 'Power plants (EIA)', icon: 'bolt', topics: ['energy'] },
   { id: 'envsites', label: 'Superfund, brownfield & toxic-release sites', icon: 'leaf', topics: ['environment'] },
   { id: 'boundaries', label: 'Boundaries', icon: 'border' },
@@ -66,64 +57,65 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
     </div>
     <p class="panel-sub">Overlays</p>
     ${LAYER_DEFS.filter(l => !l.topics || l.topics.includes(topic)).map(l => html`<${Toggle} id=${'layer-' + l.id} label=${l.label} icon=${l.icon} checked=${!!layers[l.id]} onChange=${v => onToggle(l.id, v)} />`)}
-    <p class="panel-foot">${topic === 'healthcare' ? 'Drive-time areas appear around a selected community. ' : ''}Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
+    <p class="panel-foot">Terrain relief uses real elevation from the open AWS Terrain Tiles (USGS / SRTM). Turn off Data shading to see it in full 3D.</p>
   </div>`;
 }
 
 // Only for layers with yearly data; each layer has its own range (single-year layers show no slider).
-export function TimeSlider({ year, onChange, metric }) {
-  const [playing, setPlaying] = useState(false);
-  const tl = METRICS[metric]?.timeline;
-  const [start, now, end] = tl?.range || [YEARS.start, YEARS.now, YEARS.end];
-  const yr = useRef(year); yr.current = year;
-  useEffect(() => { if (tl?.range && (year < start || year > end)) onChange(Math.min(end, Math.max(start, now))); }, [metric]);
-  useEffect(() => {
-    if (!playing) return;
-    const t = setInterval(() => {
-      const next = yr.current >= end ? start : yr.current + 1;
-      onChange(next);
-      if (next === end) setPlaying(false);
-    }, 650);
-    return () => clearInterval(t);
-  }, [playing, metric]);
-  if (!tl || tl.kind === 'single' || !tl.range) return null;
-  const pct = ((year - start) / (end - start)) * 100;
-  const nowPct = ((now - start) / (end - start)) * 100;
-  return html`<div class="time-slider float-panel">
-    <button class="icon-btn" aria-label=${playing ? 'Pause timeline' : 'Play timeline'} onClick=${() => setPlaying(!playing)}><${Icon} name=${playing ? 'pause' : 'play'} size=${18} /></button>
-    <div class="ts-body">
-      <div class="ts-head"><label for="ts-year">${tl.title}</label><strong>${year}</strong>${year > now && html`<em>Projection</em>`}</div>
-      <div class="ts-track">
-        ${now < end && html`<span class="ts-proj" style=${`left:${nowPct}%`}></span>`}
-        <input id="ts-year" type="range" min=${start} max=${end} step="1" value=${year} style=${`--pct:${pct}%`} onInput=${e => onChange(+e.currentTarget.value)} />
-      </div>
-      <div class="ts-ticks"><span>${start}</span>${now < end && html`<span>${now}</span>`}<span>${end}</span></div>
-      <p class="ts-change">${tl.change}</p>
-    </div>
-  </div>`;
-}
 
-export function Legend({ metric, model, year, note }) {
+// The map key: one line (current layer's colour ramp) that expands into a full key of everything on the map now.
+const FUEL_KEY = [['solar', 'Solar'], ['wind', 'Wind'], ['battery', 'Battery'], ['hydro', 'Hydro'], ['nuclear', 'Nuclear'],
+  ['natural_gas', 'Gas'], ['coal', 'Coal'], ['petroleum', 'Oil'], ['geothermal', 'Geothermal'], ['biomass', 'Biomass']];
+const swatch = (c, shape = 'dot', extra = '') => html`<i class=${`mk-sw is-${shape}`} style=${`--c:rgb(${c.slice(0, 3).join(',')});${extra}`}></i>`;
+function KeyRow({ icon, children }) { return html`<li>${icon}<span>${children}</span></li>`; }
+
+export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, highlights, selected, compare, facilityTypes, techColors, radar }) {
+  const [open, setOpen] = useState(false);
   const d = METRICS[metric];
-  const [info, setInfo] = useState(false);
+  if (!d) return null;
   const tl = d.timeline;
-  const dom = model.domains[metric];
-  const v = t => { const raw = dom.lo + (dom.hi - dom.lo) * t; return dom.log ? 10 ** raw : raw; };
+  const sv = sortedValues(model, metric, year);   // colours are by rank: label the ends and the middle county
+  const v = t => sv.length ? sv[Math.round(t * (sv.length - 1))] : 0;
   const stops = RAMPS[d.ramp];
-  return html`<div class="legend float-panel" aria-label=${`Legend: ${d.label}`}>
-    <p class="legend-title">${d.label} <span>${tl?.kind === 'single' || !tl?.range ? 'one data year' : `${year}${year > tl.range[1] ? ' · projected' : ''}`}</span>
-      <button class="legend-info" aria-expanded=${String(info)} aria-label=${`What is ${d.label}?`} onClick=${() => setInfo(!info)}>i</button></p>
-    ${info && html`<div class="legend-explain" role="note">
-      <p>${d.about}</p>
-      ${d.sense && html`<p class="small"><strong>Reading the colours:</strong> ${d.sense === 'need' ? 'brighter / warmer = more need (worse access).' : 'brighter = higher value.'}</p>`}
-      ${tl?.range && html`<p class="small"><strong>Timeline:</strong> ${tl.note}.${tl.range[2] > tl.range[1] ? ` Years after ${tl.range[1]} are a trend projection, not a forecast.` : ''}</p>`}
-      ${(!tl || tl.kind === 'single') && html`<p class="small"><strong>Data year:</strong> this layer comes from a single data release, so there is no timeline for it.</p>`}
-      ${d.source && html`<p class="small muted">Method: ${d.source}</p>`}
+  const yearTxt = tl?.range && tl.kind !== 'single' ? String(year) : (d.vintage ? `data ${d.vintage}` : 'one data year');
+  const sense = d.sense === 'good' ? 'brighter = higher (better)' : d.sense === 'need' ? 'brighter / warmer = more need' : 'brighter = higher';
+  const ramp = html`<div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
+    <div class="legend-scale"><span>${formatMetric(metric, v(0))}</span><span>median ${formatMetric(metric, v(0.5))}</span><span>${formatMetric(metric, v(1))}</span></div>`;
+  return html`<section class=${`map-key float-panel ${open ? 'is-open' : ''}`} aria-label="Map key">
+    <button class="mk-head" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
+      <span class="mk-title"><${Icon} name="layers" size=${15} />Key · <b>${bivar ? 'two indicators' : d.label}</b> <em>${bivar ? '' : yearTxt}</em></span>
+      <span class="mk-more">${open ? 'Less' : 'What am I looking at?'}<${Icon} name=${open ? 'chevD' : 'chevU'} size=${14} /></span>
+    </button>
+    ${!open && !bivar && layers.choropleth && ramp}
+    ${open && html`<div class="mk-body">
+      <div class="mk-col">
+        ${bivar ? html`<${BivarView} />` : layers.choropleth ? html`<p class="mk-sub">County colour</p>${ramp}
+          <p class="mk-note">${d.about || d.label} · ${sense}. Each shade covers about the same number of counties. Grey = no data.</p>` : html`<p class="mk-note">Data shading is off.</p>`}
+        ${layers.choropleth && layers.extrude && html`<p class="mk-note"><b>Column height</b> repeats the same value in 3D: taller = higher.</p>`}
+        ${d.source && html`<p class="mk-note muted">Method: ${d.source}</p>`}
+        <p class="mk-note muted">${d.real ? `GeoAmCan public data · snapshot ${d.vintage || ''}` : 'Illustrative layer'}</p>
+      </div>
+      <ul class="mk-col mk-list">
+        ${highlights > 0 && html`<${KeyRow} icon=${swatch([255, 190, 80], 'area')}><b>Amber glow</b> — the ${highlights === 1 ? 'county' : `${highlights.toLocaleString()} counties`} the analysis on the map is about</${KeyRow}>`}
+        ${highlights > 0 && highlights <= 12 && html`<${KeyRow} icon=${swatch(radar, 'ring')}><b>Radar rings</b> — the exact place a finding points to</${KeyRow}>`}
+        ${selected && html`<${KeyRow} icon=${swatch([252, 236, 200], 'line')}>Cream outline — the county you selected</${KeyRow}>`}
+        ${compare && html`<${KeyRow} icon=${swatch([95, 220, 211], 'line')}>Teal outline — the county you are comparing</${KeyRow}>`}
+        ${layers.heatmap && html`<${KeyRow} icon=${swatch([255, 190, 90], 'area', 'filter:blur(2px)')}><b>Heat glow</b> — where people live (population, weighted by the layer)</${KeyRow}>`}
+        ${layers.facilities && topic === 'healthcare' && Object.values(facilityTypes).map(f => html`<${KeyRow} icon=${swatch(f.color)}>${f.label}</${KeyRow}>`)}
+        ${layers.plants && topic === 'energy' && html`<li class="mk-fuels"><span class="mk-sub">Power plants · column height = capacity · faint = planned</span>
+          <span class="mk-chips">${FUEL_KEY.map(([k, l]) => html`<span>${swatch(techColors[k], 'col')}${l}</span>`)}</span></li>`}
+        ${layers.envsites && topic === 'environment' && html`
+          <${KeyRow} icon=${swatch([235, 70, 70], 'ring')}>Superfund priority site (NPL)</${KeyRow}>
+          <${KeyRow} icon=${swatch([240, 140, 150])}>Other Superfund site</${KeyRow}>
+          <${KeyRow} icon=${swatch([242, 176, 69])}>Brownfield (green = ready for reuse)</${KeyRow}>
+          <${KeyRow} icon=${swatch([170, 120, 235])}>Toxic release facility · size = pounds released</${KeyRow}>`}
+        ${layers.boundaries && html`<${KeyRow} icon=${swatch([200, 210, 225], 'line')}>State and county borders</${KeyRow}>`}
+        ${layers.labels && html`<${KeyRow} icon=${html`<i class="mk-sw is-text">Aa</i>`}>State and city names</${KeyRow}>`}
+        ${layers.terrain && html`<${KeyRow} icon=${swatch([150, 140, 120], 'area')}>Relief from real elevation (USGS / SRTM)</${KeyRow}>`}
+        <li class="mk-tip">Hover a county for its numbers; click it for a full card.</li>
+      </ul>
     </div>`}
-    <div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
-    <div class="legend-scale"><span>${formatMetric(metric, v(0))}</span><span>${formatMetric(metric, v(0.5))}</span><span>${formatMetric(metric, v(1))}</span></div>
-    <p class="legend-note">${note || (d.real ? `GeoAmCan data · snapshot ${d.vintage} · grey = no data` : 'Illustrative data')}</p>
-  </div>`;
+  </section>`;
 }
 
 export function GeoSearch({ service, onPick, placeholder = 'Search a county or state' }) {

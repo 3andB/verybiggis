@@ -1,9 +1,6 @@
 // Cross-component actions that connect research results, the map and saved work.
 import { app, toast, openModal } from './store.js';
 import { boundsOf } from '../lib/geo.js';
-import { store as persist, todayISO } from '../lib/util.js';
-import { SEED_SAVED } from '../data/saved.js';
-import { topicById } from '../data/topics.js';
 import { buildStory, resultTopics, topicOfMetric } from './story.js';
 import { api } from '../services/http.js';
 
@@ -20,6 +17,19 @@ function focusFips(fips) {
   }
   const rest = list.filter(f => !f.startsWith('02') && !f.startsWith('15'));
   return rest.length ? rest : list;
+}
+
+// When an analysis or scene is about Alaska (or Hawaii) only, return that state's counties to frame.
+const AWAY = { '02': /\balaska(n)?\b/i, '15': /\bhawai.?i\b/i };
+export function offshoreFocus(fips, text = '') {
+  const list = (fips || []).filter(Boolean);
+  for (const st of ['02', '15']) {
+    const inSt = list.filter(f => f.startsWith(st));
+    if (list.length && inSt.length * 2 >= list.length) return inSt;
+    // No counties named, but the words are only about this state: frame the whole state.
+    if (!list.length && AWAY[st].test(text) && mapApi.model) return mapApi.model.counties.filter(c => c.fips.startsWith(st)).map(c => c.fips);
+  }
+  return null;
 }
 
 export function fitFips(fips, opts) {
@@ -144,7 +154,10 @@ function applyScene(resp, sc, i = 0) {
   setTopicQuiet(topicOfMetric(sc.bivar ? sc.bivar.x : sc.metric));
   if (sc.reveal) animateReveal();
   const [bearing, pitch] = ANGLES[i % ANGLES.length];
-  if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(MOVE_MS, { bearing, pitch });
+  // Whole-country scenes still frame Alaska/Hawaii when that is all the analysis or scene is about.
+  const away = offshoreFocus(sc.fips?.length ? sc.fips : resp.flagged, `${sc.label || ''} ${sc.caption?.kicker || ''} ${sc.caption?.title || ''}`);
+  if (away) fitFips(away, { maxZoom: away.length === 1 ? 7.2 : 5.6, pitch, bearing, duration: MOVE_MS });
+  else if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(MOVE_MS, { bearing, pitch });
   else fitFips(sc.fips, { maxZoom: sc.maxZoom || 6.8, pitch, bearing, duration: MOVE_MS });
   drift(i, sc.duration);
   if (sc.timeline) {
@@ -192,14 +205,17 @@ async function nextShowAnalysis() {
   const curId = jobOf(st.resp);
   try {
     let i = at ? at.list.findIndex(r => r.id === curId) : -1;
-    if (!at || i < 0 || i >= at.list.length - 1) {     // first hand-off or end of the list: (re)load, newest first
-      const d = await api('/public/results?limit=30');
+    if (at && i >= 0 && i >= at.list.length - 1 && at.more) {  // end of the loaded page: load older ones
+      const d = await api(`/public/results?limit=50&before=${at.list[at.list.length - 1].id}`);
+      at = { list: [...at.list, ...(d.items || [])], i, more: !!d.next_before };
+    } else if (!at || i < 0 || i >= at.list.length - 1) {     // first hand-off or end of the library: (re)load, newest first
+      const d = await api('/public/results?limit=50');
       const list = d.items || [];
       if (!list.length) return;
       const pos = list.findIndex(r => r.id === curId);
       if (pos >= list.length - 1) { showLoop += 1; i = -1; }  // played the oldest: wrap to the newest
       else i = pos;                                            // -1 (not listed) also starts at the newest
-      at = { list, i };
+      at = { list, i, more: !!d.next_before };
     } else at = { ...at, i };
   } catch { return; }
   const n = at.list.length;
@@ -263,7 +279,8 @@ export function showStandout(resp, st) {
   app.set({ mapAnalysis: miniOf(resp), storyTopics: resultTopics(resp), highlights: st.fips, highlightLabel: st.title, highlightQuestion: resp.question || null,
     highlightNote: { fact: st.fact, why: st.why }, metric: st.metric, bivar: null, year: resp.year,
     layers: { ...app.get().layers, choropleth: true, terrain: false } });
-  fitFips(st.fips, { maxZoom: st.fips.length === 1 ? 7.5 : 6.8, pitch: 45 });
+  const where = st.fips?.length ? st.fips : (offshoreFocus([], `${st.title} ${st.fact}`) || []);
+  fitFips(where, { maxZoom: where.length === 1 ? 7.5 : 6.8, pitch: 45 });
 }
 
 export function clearHighlights() { stopStory(); pauseFactTour(); app.set({ highlights: [], highlightLabel: null, highlightQuestion: null, highlightNote: null, bivar: null, storyTopics: [], mapAnalysis: null }); }
@@ -284,26 +301,6 @@ export function compareCommunities(a, b) {
   openModal('compare', { a, b });
 }
 
-export function savedList() {
-  const s = app.get().saved;
-  return s || SEED_SAVED;
-}
-
-export function saveResearch(resp) {
-  const list = savedList();
-  if (list.some(x => x.id === resp.id)) { toast('Already in Saved research', 'info'); return; }
-  const item = { id: resp.id, title: resp.title, question: resp.question, area: resp.state || 'United States', topic: topicById(resp.topic).name, date: todayISO(), intent: resp.intent, flagged: resp.flagged.slice(0, 400) };
-  const next = [item, ...list];
-  app.set({ saved: next }); persist.set('saved', next);
-  toast('Saved to your research', 'success');
-}
-
-export function removeSaved(id) {
-  const next = savedList().filter(x => x.id !== id);
-  app.set({ saved: next }); persist.set('saved', next);
-  toast('Removed from Saved research');
-}
-
 export function reportMarkdown(r) {
   const lines = [
     `# ${r.title}`, '', `> Question: ${r.question}`, '', '_Demonstration report — illustrative modeled data, not verified statistics. No AI request was made._', '',
@@ -321,7 +318,7 @@ export function reportMarkdown(r) {
 export async function gotoAnalysis(dir) {
   let at = app.get().analysisTour;
   if (!at) {
-    try { const d = await api('/public/results?limit=30'); at = { list: d.items || [], i: -1 }; }
+    try { const d = await api('/public/results?limit=50'); at = { list: d.items || [], i: -1, more: !!d.next_before }; }
     catch { toast('Could not load past analyses', 'warn'); return; }
     if (!at.list.length) { toast('Past analyses appear here once SubQ finishes one'); return; }
     const cur = app.get().mapAnalysis?.id;
@@ -337,9 +334,22 @@ export async function gotoAnalysis(dir) {
   k = Math.max(0, Math.min(at.list.length - 1, k));
   app.set({ analysisTour: { ...at, i: k }, factTour: app.get().factTour && { ...app.get().factTour, playing: false } });
   clearTimeout(factTimer);
-  try { playStory(await fetchPublicResult(at.list[k].id)); } catch { toast('Could not load that analysis', 'warn'); }
+  try { playStory(await fetchPublicResult(at.list[k].id), { show: true }); } catch { toast('Could not load that analysis', 'warn'); }
 }
 export const olderAnalysis = () => gotoAnalysis(1);
+
+// ▶ on the title bar: play the analysis on the map (or the newest) with all its findings, then keep the show going.
+export async function playShow() {
+  pauseFactTour();
+  const s = app.get();
+  if (s.story) { resumeStory(); return; }
+  let id = s.mapAnalysis?.id;
+  if (!id) {
+    try { id = (await api('/public/results?limit=1')).items?.[0]?.id; } catch { /* below */ }
+    if (!id) { toast('Past analyses appear here once SubQ finishes one'); return; }
+  }
+  try { playStory(await fetchPublicResult(id), { show: true }); } catch { toast('Could not load that analysis', 'warn'); }
+}
 export const newerAnalysis = () => gotoAnalysis(-1);
 
 // ---------- Layer tour: ◀ ▶ on the layer row step through the topic's layers; ▶ cycles them.

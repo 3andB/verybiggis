@@ -1,6 +1,6 @@
 // deck.gl layer factories. Each returns a configured layer from app data.
 /* global deck, d3 */
-import { value, normalized, population, FACILITY_TYPES, driveTimeRings, neighborhoodPoints } from '../../data/model.js';
+import { value, normalized, population, FACILITY_TYPES } from '../../data/model.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
 import { ramp, clamp } from '../../lib/util.js';
 import { STATES, METROS } from '../../data/geography.js';
@@ -8,11 +8,30 @@ import { bivarColor } from './bivariate.js';
 
 const T = { getFillColor: 650, getElevation: 900, getLineColor: 400 };
 
+// Sorted county values of a layer for one year (cached on the model).
+export function sortedValues(model, metric, year) {
+  const key = `_q_${metric}_${year}`;
+  if (!model[key]) model[key] = model.counties.map(c => value(c, metric, year)).filter(v => v != null).sort((a, b) => a - b);
+  return model[key];
+}
+// Colour by rank (quantiles): every shade of the ramp covers the same number of counties, so the national map
+// shows real contrast instead of one colour with a few bright outliers. Column heights stay proportional to the value.
+export function rankOf(model, metric, year, v) {
+  const arr = sortedValues(model, metric, year);
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] < v) lo = mid + 1; else hi = mid; }
+  let top = lo; while (top < arr.length && arr[top] === v) top++;
+  return arr.length > 1 ? ((lo + top - 1) / 2) / (arr.length - 1) : 0.5;
+}
 export function metricColor(model, metric, year) {
   const r = RAMPS[METRICS[metric].ramp];
   return c => {
-    if (value(c, metric, year) == null) return [44, 53, 68, 255]; // no data for this county (opaque: see-through 3D walls flicker)
-    const t = normalized(model, c, metric, year); return [...ramp(r, t), 255];
+    const v = value(c, metric, year);
+    if (v == null) return [44, 53, 68, 255]; // no data for this county (opaque: see-through 3D walls flicker)
+    const t = rankOf(model, metric, year, v);
+    const col = ramp(r, t);
+    const lift = t > 0.85 ? (t - 0.85) / 0.15 * 0.18 : 0;   // the top of every ramp a little brighter
+    return [Math.min(255, col[0] * (1 + lift)), Math.min(255, col[1] * (1 + lift)), Math.min(255, col[2] * (1 + lift)), 255];
   };
 }
 
@@ -36,7 +55,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     getElevation: f => {
       const c = model.byFips.get(f.id); if (!c) return 0;
       const t = normalized(model, c, metric, year);
-      return (1500 + t ** 1.25 * 170000) * (hl && !hl.has(f.id) ? 0.2 : 1);
+      return (1500 + Math.min(t, 0.92) ** 1.25 * 175000) * (hl && !hl.has(f.id) ? 0.2 : 1);   // capped: outliers don't hide neighbours
     },
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
@@ -46,6 +65,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
 }
 
 // ---- Pulsing highlight: built once per set of counties, then animated by changing uniforms only (cheap per frame).
+export const RADAR = [110, 225, 255, 255];
 export function makePulse({ geo, model, fips }) {
   const set = new Set(fips.filter(Boolean));
   const feats = geo.countiesFC.features.filter(f => set.has(f.id));
@@ -65,11 +85,11 @@ export function makePulse({ geo, model, fips }) {
       new deck.GeoJsonLayer({ id: 'pulse-line', ...line, lineWidthScale: 1 + p * 1.2, opacity: 0.65 + p * 0.35 }),
     ];
     if (few) {
-      for (let k = 0; k < 2; k++) {   // two rings, half a cycle apart
-        const r = ((t / PERIOD) + k / 2) % 1;
+      for (let k = 0; k < 3; k++) {   // radar: three cyan rings, a third of a cycle apart, reaching ~140 px
+        const r = ((t / (PERIOD * 1.4)) + k / 3) % 1;
         out.push(new deck.ScatterplotLayer({ id: `pulse-ring-${k}`, data: pts, getPosition: c => [c.lon, c.lat], radiusUnits: 'pixels',
-          getRadius: 1, radiusScale: 8 + r * 44, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2.5,
-          getLineColor: [255, 214, 130, 255], opacity: (1 - r) * 0.9, parameters: { depthTest: false } }));
+          getRadius: 1, radiusScale: 10 + r * 130, filled: false, stroked: true, lineWidthUnits: 'pixels', getLineWidth: 2.6 - r * 1.2,
+          getLineColor: RADAR, opacity: Math.pow(1 - r, 0.7) * 0.95, parameters: { depthTest: false } }));
       }
     }
     if (label) out.push(label);
@@ -90,9 +110,10 @@ export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, i
 export function heatLayer({ model, year, metric }) {
   const data = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) }));
   return new deck.HeatmapLayer({
-    id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 55, intensity: 1.8, threshold: 0.03, opacity: 0.85,
-    parameters: { depthTest: false },
-    colorRange: [[255, 120, 60, 0], [255, 120, 60, 90], [255, 150, 70, 150], [255, 190, 90, 200], [255, 225, 150, 235], [255, 250, 225, 255]],
+    // Drawn last and never depth-tested, so it glows over the 3D columns instead of hiding beneath them; semi-transparent.
+    id: 'heat', data, getPosition: d => d.position, getWeight: d => d.weight, radiusPixels: 60, intensity: 2.2, threshold: 0.025, opacity: 0.62,
+    parameters: { depthTest: false, depthCompare: 'always', depthWriteEnabled: false, depthMask: false },
+    colorRange: [[255, 90, 60, 0], [255, 100, 70, 110], [255, 140, 70, 170], [255, 185, 90, 215], [255, 225, 150, 240], [255, 252, 230, 255]],
     aggregation: 'SUM', updateTriggers: { getWeight: [year, metric] },
   });
 }
@@ -102,29 +123,9 @@ export function facilityLayer({ model, types, bbox, radius = 1 }) {
   if (bbox) data = data.filter(f => f.lon > bbox[0] && f.lon < bbox[2] && f.lat > bbox[1] && f.lat < bbox[3]);
   return new deck.ScatterplotLayer({
     id: 'facilities', data, pickable: true, radiusUnits: 'pixels', getRadius: d => (d.type === 'hospital' ? 3.6 : 2.4) * radius,
-    getPosition: d => [d.lon, d.lat], getFillColor: d => [...FACILITY_TYPES[d.type].color, 230], stroked: true,
-    getLineColor: [5, 11, 22, 200], lineWidthUnits: 'pixels', getLineWidth: 0.8, parameters: { depthTest: false },
+    getPosition: d => [d.lon, d.lat], getFillColor: d => [...FACILITY_TYPES[d.type].color, 235], stroked: true,
+    getLineColor: [255, 255, 255, 170], lineWidthUnits: 'pixels', getLineWidth: 0.9, parameters: { depthTest: false },
     updateTriggers: { getRadius: radius },
-  });
-}
-
-export function drivetimeLayer({ county }) {
-  if (!county) return null;
-  const rings = driveTimeRings(county);
-  return new deck.PolygonLayer({
-    id: 'drivetime', data: rings, getPolygon: d => d.polygon, stroked: true, filled: true, pickable: true,
-    getFillColor: d => (d.minutes === 15 ? [95, 220, 211, 90] : d.minutes === 30 ? [95, 220, 211, 55] : [95, 220, 211, 28]),
-    getLineColor: [142, 234, 227, 220], lineWidthUnits: 'pixels', getLineWidth: 1.4, parameters: { depthTest: false },
-  });
-}
-
-export function neighborhoodLayer({ county, metric, year }) {
-  if (!county) return null;
-  return new deck.HexagonLayer({
-    id: 'neighborhood', data: neighborhoodPoints(county, metric, year), getPosition: d => d.position, getElevationWeight: d => d.weight, getColorWeight: d => d.weight,
-    elevationAggregation: 'SUM', colorAggregation: 'MEAN', radius: Math.max(600, Math.sqrt(county.area) * 28), extruded: true, elevationScale: 18, coverage: 0.86, upperPercentile: 98,
-    colorRange: METRICS[metric].ramp === 'ember' ? [[70, 52, 70], [120, 76, 52], [170, 106, 48], [222, 150, 60], [242, 176, 69], [252, 236, 200]] : [[22, 74, 102], [24, 110, 120], [31, 156, 149], [62, 190, 180], [95, 220, 211], [210, 245, 238]],
-    material: { ambient: 0.6, diffuse: 0.6 }, pickable: false, updateTriggers: { getElevationWeight: [metric, year] },
   });
 }
 
@@ -213,8 +214,8 @@ export function envLayer({ sites, zoom }) {
     : d.v ? [110, 210, 120, 200] : [242, 176, 69, 200]);
   return new deck.ScatterplotLayer({
     id: 'env-sites', data: sites, pickable: true, radiusUnits: 'pixels', stroked: true, filled: true, lineWidthUnits: 'pixels',
-    getPosition: d => d.p, getFillColor: d => (d.k === 'npl' ? [235, 70, 70, 60] : col(d)), getLineColor: col,
-    getLineWidth: d => (d.k === 'npl' ? 2 : 0.6),
+    getPosition: d => d.p, getFillColor: d => (d.k === 'npl' ? [235, 70, 70, 60] : col(d)), getLineColor: d => (d.k === 'npl' ? col(d) : [255, 255, 255, 150]),
+    getLineWidth: d => (d.k === 'npl' ? 2 : 0.9),
     getRadius: d => z * (d.k === 'npl' ? 6 : d.k === 'tri' ? 2 + Math.min(8, Math.log10(1 + d.v) - 2) : d.k === 'sf' ? 3.5 : 2.2),
     parameters: { depthTest: false }, updateTriggers: { getRadius: zoom },
   });

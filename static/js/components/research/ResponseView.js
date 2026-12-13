@@ -7,7 +7,7 @@ import { ScatterChart } from './ScatterChart.js';
 import { SubQMini } from './PublicStage.js';
 import { METRICS } from '../../data/topics.js';
 import { openModal } from '../../state/store.js';
-import { miniOf, playStory, showStandout, showFindings, saveResearch, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
+import { miniOf, playStory, showStandout, showFindings, compareCommunities, selectCommunity, mapApi } from '../../state/actions.js';
 
 export function ResponseView({ r, onAsk }) {
   const [activeFinding, setActive] = useState(null);
@@ -104,7 +104,6 @@ export function ResponseView({ r, onAsk }) {
       <button class="act" onClick=${() => showFindings(r)}><${Icon} name="pin" size=${17} />Show findings on map</button>
       <button class="act" onClick=${compare}><${Icon} name="columns" size=${17} />Compare communities</button>
       <button class="act" onClick=${() => openModal('evidence', r)}><${Icon} name="database" size=${17} />Explore evidence</button>
-      <button class="act" onClick=${() => saveResearch(r)}><${Icon} name="bookmark" size=${17} />Save research</button>
       <button class="act" onClick=${() => openModal('export', r)}><${Icon} name="file" size=${17} />Export report</button>
       <button class="act" onClick=${() => openModal('share', r)}><${Icon} name="share" size=${17} />Share findings</button>
     </div>

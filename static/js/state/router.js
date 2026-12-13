@@ -1,12 +1,15 @@
-// Hash router. Views are plain #names (e.g. #explore, #explore-housing, #care, #saved).
+// Hash router. Views are plain #names (e.g. #explore, #explore-housing, #care, #library).
 import { app } from './store.js';
 
-export const ROUTES = ['home', 'how', 'explore', 'care', 'saved', 'signin', 'signup', 'forgot', 'reset', 'account'];
-const TOPICS = ['healthcare', 'education', 'housing', 'economy', 'resilience', 'investment'];
+export const ROUTES = ['home', 'how', 'explore', 'care', 'library'];
+// Old links: no accounts in this standalone demo; Saved research became the Library.
+const REDIRECTS = { saved: 'library', signin: 'explore', signup: 'explore', forgot: 'explore', reset: 'explore', account: 'explore' };
+const TOPICS = ['healthcare', 'education', 'housing', 'economy', 'resilience', 'investment', 'energy', 'environment'];
 
 export function parseHash(hash = location.hash) {
   const raw = hash.replace(/^#/, '');
   if (!raw) return { route: 'home', arg: null };
+  if (REDIRECTS[raw]) { history.replaceState(null, '', '#' + REDIRECTS[raw]); return { route: REDIRECTS[raw], arg: null }; }
   const [head, ...rest] = raw.split('-');
   if (head === 'explore') {
     const t = rest.join('-');

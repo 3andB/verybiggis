@@ -7,11 +7,10 @@ const LINKS = [
   { href: '#explore', label: 'Explore' },
   { href: '#care', label: 'Where America Needs Care' },
   { href: '#how', label: 'How it works' },
-  { href: '#saved', label: 'Saved research' },
+  { href: '#library', label: 'Library' },
 ];
 
 export function TopNav({ overlay }) {
-  const user = useApp(s => s.user);
   const route = useApp(s => s.route);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -28,13 +27,11 @@ export function TopNav({ overlay }) {
         ${LINKS.map(l => html`<a href=${l.href} aria-current=${'#' + route === l.href ? 'page' : undefined}>${l.label}</a>`)}
       </nav>
       <div class="topnav-actions">
-        ${user.guest
-          ? html`<a class="btn btn-quiet btn-sm" href="#signin">Sign in</a><a class="btn btn-primary btn-sm hide-sm" href="#explore">Explore America</a>`
-          : html`<a class="avatar" href="#account" aria-label="Account settings">${initials(user.name)}</a>`}
+        <a class="btn btn-primary btn-sm hide-sm" href="#explore">Explore America</a>
         <button class="icon-btn topnav-menu" aria-label="Menu" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}><${Icon} name=${open ? 'x' : 'menu'} /></button>
       </div>
     </div>
-    ${open && html`<nav class="topnav-drawer" aria-label="Mobile">${LINKS.map(l => html`<a href=${l.href}>${l.label}</a>`)}<a href="#account">Account settings</a></nav>`}
+    ${open && html`<nav class="topnav-drawer" aria-label="Mobile">${LINKS.map(l => html`<a href=${l.href}>${l.label}</a>`)}</nav>`}
   </header>`;
 }
 
@@ -47,7 +44,7 @@ export function Footer() {
       </div>
       <nav class="footer-links" aria-label="Footer">
         <a href="#explore">Explore America</a><a href="#care">Where America Needs Care</a><a href="#how">How it works</a>
-        <a href="#saved">Saved research</a><a href="#signin">Sign in</a><a href="#account">Settings</a>
+        <a href="#library">Analysis library</a>
       </nav>
       <p class="footer-note">Every topic uses public data from GeoAmCan (CDC, HRSA, CMS, BLS, BEA, Census, FHFA, EIA, LBNL, USGS, EPA, NCES, FEMA, NOAA, USAspending, CDFI Fund), analysed by SubQ Savant.</p>
     </div>

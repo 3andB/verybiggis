@@ -4,7 +4,7 @@ import { useApp, closeModal, toast } from '../../state/store.js';
 import { useServices } from '../../state/services.js';
 import { Modal, Button } from '../ui/controls.js';
 import { TransparencyPanel, ContextComparison } from './Transparency.js';
-import { CompareView } from '../profile/CommunityProfile.js';
+import { CompareView } from '../profile/Compare.js';
 import { SubQShowcase, FactsView } from './SubQShowcase.js';
 import { reportMarkdown } from '../../state/actions.js';
 import { copyText } from '../../lib/util.js';

@@ -7,7 +7,7 @@ import { html, useEffect, useRef, useState } from '../../lib/preact.js';
 import { app, useApp, toast, openModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
 import { showFindings, playStory, pauseStory, resumeStory, stepStory, gotoScene, stopStory, fetchPublicResult, miniOf,
-  olderAnalysis, newerAnalysis } from '../../state/actions.js';
+  olderAnalysis, newerAnalysis, playShow } from '../../state/actions.js';
 export { fetchPublicResult };
 import { Icon } from '../ui/Icon.js';
 
@@ -42,10 +42,12 @@ function usePublicStatus() {
           const a = app.get();
           if (seen.current == null) {
             // Every visit to the map: play the latest analysis right away (the welcome note only on the first visit).
-            if (top && a.route === 'explore' && !a.highlights.length && !a.selected && !a.story) {
+            const pick = a.pendingPlay || top;   // the Library's "Play on the map" choice, else the newest
+            if (pick && a.route === 'explore' && !a.story) {
+              app.set({ pendingPlay: null });
               const first = !localStorage.getItem(SEEN_STORY);
               localStorage.setItem(SEEN_STORY, '1');
-              fetchPublicResult(top).then(r => { if (!app.get().story && !app.get().highlights.length) playStory(r, { auto: first, show: true }); }).catch(() => {});
+              fetchPublicResult(pick).then(r => { if (!app.get().story) playStory(r, { auto: first, show: true }); }).catch(() => {});
             }
           } else if (top && top !== seen.current) {
             const own = JSON.parse(localStorage.getItem(OWN_JOB_KEY) || 'null');
@@ -115,7 +117,7 @@ export function TitleBar({ topicName }) {
   const reading = now ? now.reasoning_chunks * TOK_PER_CHUNK : 0;
   const tokens = useCountUp(now ? (st.package?.est_tokens || 0) + reading : null);
   const pos = at && at.i >= 0 ? at.i : (st?.latest || []).findIndex(r => r.id === ma?.id);
-  const playPause = () => (story?.playing ? pauseStory() : story ? resumeStory() : olderAnalysis());
+  const playPause = () => (story?.playing ? pauseStory() : playShow());
   return html`<div class="titlebar">
     <div class="tb-current">
       <span class="hl-badge is-current">${story?.playing ? '▶ Replaying' : ma ? (pos > 0 ? 'Past analysis' : 'Current analysis') : topicName}</span>

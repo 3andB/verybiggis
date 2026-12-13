@@ -179,3 +179,10 @@
 .care-bar .powered-by+.care-bar-links{margin-left:8px}
 .auth-pb{position:relative;margin-top:18px}
 .page-hero .powered-by{margin-bottom:22px}
+/* Analysis library */
+.lib-search{flex:1 1 220px;max-width:340px;height:38px;padding:0 14px;border-radius:var(--r-pill,999px);border:1px solid var(--line-strong);background:var(--night-800,#0f1724);color:var(--ink,#f5f0e6);font:500 14px/1 var(--font-ui)}
+.lib-search:focus{outline:2px solid var(--teal-400);outline-offset:1px}
+.lib-tags{display:flex;flex-wrap:wrap;gap:6px}
+.lib-tag{font:700 11px/1 var(--font-ui);letter-spacing:.04em;text-transform:uppercase;padding:5px 8px;border-radius:999px;background:rgba(95,220,211,.12);color:var(--teal-300,#8fe9e2)}
+.lib-map-wait{border-radius:var(--r-md);background:linear-gradient(90deg,rgba(255,255,255,.03),rgba(255,255,255,.07),rgba(255,255,255,.03));background-size:200% 100%;animation:libshimmer 1.4s linear infinite}
+@keyframes libshimmer{to{background-position:-200% 0}}
