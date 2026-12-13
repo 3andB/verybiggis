@@ -197,11 +197,11 @@ export const TECH_COLORS = {
   coal: [140, 100, 80], biomass: [150, 190, 90], geothermal: [235, 110, 90], other: [200, 200, 200],
 };
 export function energyLayer({ plants, zoom }) {
-  const r = Math.max(1500, 9000 / Math.max(1, zoom - 2.5));
+  const r = Math.max(2100, 12500 / Math.max(1, zoom - 2.5));   // a little thicker so the spikes read as plants
   return new deck.ColumnLayer({
     id: 'energy-plants', data: plants, pickable: true, diskResolution: 10, radius: r, extruded: true,
-    getPosition: d => d.p, getElevation: d => 6000 + Math.sqrt(d.mw) * 5200,
-    getFillColor: d => [...(TECH_COLORS[d.t] || TECH_COLORS.other), d.s === 'planned' ? 120 : 235],
+    getPosition: d => d.p, getElevation: d => 6000 + Math.sqrt(Math.min(d.mw, 3000)) * 5200,   // capped: giants don't tower over everything
+    getFillColor: d => [...(TECH_COLORS[d.t] || TECH_COLORS.other), d.s === 'planned' ? 70 : 240],
     material: { ambient: 0.7, diffuse: 0.6, shininess: 60 }, updateTriggers: { radius: zoom },
   });
 }

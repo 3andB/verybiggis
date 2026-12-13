@@ -67,53 +67,73 @@ export function LayerPanel({ topic, layers, onToggle, metric, metrics, onMetric,
 const FUEL_KEY = [['solar', 'Solar'], ['wind', 'Wind'], ['battery', 'Battery'], ['hydro', 'Hydro'], ['nuclear', 'Nuclear'],
   ['natural_gas', 'Gas'], ['coal', 'Coal'], ['petroleum', 'Oil'], ['geothermal', 'Geothermal'], ['biomass', 'Biomass']];
 const swatch = (c, shape = 'dot', extra = '') => html`<i class=${`mk-sw is-${shape}`} style=${`--c:rgb(${c.slice(0, 3).join(',')});${extra}`}></i>`;
-function KeyRow({ icon, children }) { return html`<li>${icon}<span>${children}</span></li>`; }
+function KeyRow({ icon, children }) { return html`<li class="mk-row">${icon}<span>${children}</span></li>`; }
 
-export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, highlights, selected, compare, facilityTypes, techColors, radar }) {
-  const [open, setOpen] = useState(false);
+export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, highlights, selected, compare, facilityTypes, techColors, radar, story, highlightLabel }) {
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('vbg.keyCollapsed') === '1');
+  const [method, setMethod] = useState(false);
   const d = METRICS[metric];
   if (!d) return null;
+  const toggle = () => { localStorage.setItem('vbg.keyCollapsed', collapsed ? '0' : '1'); setCollapsed(!collapsed); };
   const tl = d.timeline;
   const sv = sortedValues(model, metric, year);   // colours are by rank: label the ends and the middle county
   const v = t => sv.length ? sv[Math.round(t * (sv.length - 1))] : 0;
   const stops = RAMPS[d.ramp];
-  const yearTxt = tl?.range && tl.kind !== 'single' ? String(year) : (d.vintage ? `data ${d.vintage}` : 'one data year');
-  const sense = d.sense === 'good' ? 'brighter = higher (better)' : d.sense === 'need' ? 'brighter / warmer = more need' : 'brighter = higher';
-  const ramp = html`<div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
+  const yearTxt = tl?.range && tl.kind !== 'single' ? String(year) : (d.vintage ? `data ${d.vintage}` : '');
+  const sense = d.sense === 'good' ? 'Brighter = higher (better).' : d.sense === 'need' ? 'Brighter / warmer = more need.' : 'Brighter = higher.';
+  const sc = story?.scenes?.[story.i];
+  const why = sc ? html`This scene of <i>${story.resp.title}</i> maps it — ${sc.caption?.kicker || sc.label}.`
+    : highlightLabel ? html`Chosen for <i>${highlightLabel}</i>.` : 'Chosen in the layer bar above the map.';
+  const rampEl = html`<div class="legend-bar" style=${`background:linear-gradient(90deg,${stops.map(rgb).join(',')})`}></div>
     <div class="legend-scale"><span>${formatMetric(metric, v(0))}</span><span>median ${formatMetric(metric, v(0.5))}</span><span>${formatMetric(metric, v(1))}</span></div>`;
-  return html`<section class=${`map-key float-panel ${open ? 'is-open' : ''}`} aria-label="Map key">
-    <button class="mk-head" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
-      <span class="mk-title"><${Icon} name="layers" size=${15} />Key · <b>${bivar ? 'two indicators' : d.label}</b> <em>${bivar ? '' : yearTxt}</em></span>
-      <span class="mk-more">${open ? 'Less' : 'What am I looking at?'}<${Icon} name=${open ? 'chevD' : 'chevU'} size=${14} /></span>
-    </button>
-    ${!open && !bivar && layers.choropleth && ramp}
-    ${open && html`<div class="mk-body">
-      <div class="mk-col">
-        ${bivar ? html`<${BivarView} />` : layers.choropleth ? html`<p class="mk-sub">County colour</p>${ramp}
-          <p class="mk-note">${d.about || d.label} · ${sense}. Each shade covers about the same number of counties. Grey = no data.</p>` : html`<p class="mk-note">Data shading is off.</p>`}
-        ${layers.choropleth && layers.extrude && html`<p class="mk-note"><b>Column height</b> repeats the same value in 3D: taller = higher.</p>`}
-        ${d.source && html`<p class="mk-note muted">Method: ${d.source}</p>`}
-        <p class="mk-note muted">${d.real ? `GeoAmCan public data · snapshot ${d.vintage || ''}` : 'Illustrative layer'}</p>
+  const plants = layers.plants && topic === 'energy';
+  const env = layers.envsites && topic === 'environment';
+  const fac = layers.facilities && topic === 'healthcare';
+  return html`<section class=${`map-key float-panel ${collapsed ? 'is-collapsed' : ''}`} aria-label="Map key">
+    <header class="mk-head">
+      <div class="mk-title"><span class="mk-kicker">Map key${yearTxt && !bivar ? ` · ${yearTxt}` : ''}</span>
+        <b>${bivar ? `${METRICS[bivar.x]?.short || bivar.x} × ${METRICS[bivar.y]?.short || bivar.y}` : d.label}</b></div>
+      <button class="icon-btn mk-toggle" aria-expanded=${String(!collapsed)} aria-label=${collapsed ? 'Show the full map key' : 'Shrink the map key'} title=${collapsed ? 'Show the full key' : 'Shrink the key'} onClick=${toggle}>
+        <${Icon} name=${collapsed ? 'chevU' : 'chevD'} size=${16} /></button>
+    </header>
+    ${collapsed ? (!bivar && layers.choropleth && rampEl) : html`<div class="mk-body thin-scroll">
+      <div class="mk-sec">
+        <p class="mk-sub">Why the counties are coloured</p>
+        ${bivar ? html`<${BivarView} />` : layers.choropleth ? html`
+          <p class="mk-note">${why}</p>
+          <p class="mk-note"><b>${d.label}:</b> ${d.about || ''} ${sense}</p>
+          ${rampEl}
+          <p class="mk-note muted">Each shade covers about the same number of counties. Grey = no data.</p>
+          ${layers.extrude && html`<p class="mk-note"><b>County column height</b> = the same value: taller = higher.</p>`}`
+          : html`<p class="mk-note">County colouring is off (Overlays → Data shading).</p>`}
       </div>
-      <ul class="mk-col mk-list">
-        ${highlights > 0 && html`<${KeyRow} icon=${swatch([255, 190, 80], 'area')}><b>Amber glow</b> — the ${highlights === 1 ? 'county' : `${highlights.toLocaleString()} counties`} the analysis on the map is about</${KeyRow}>`}
-        ${highlights > 0 && highlights <= 12 && html`<${KeyRow} icon=${swatch(radar, 'ring')}><b>Radar rings</b> — the exact place a finding points to</${KeyRow}>`}
-        ${selected && html`<${KeyRow} icon=${swatch([252, 236, 200], 'line')}>Cream outline — the county you selected</${KeyRow}>`}
-        ${compare && html`<${KeyRow} icon=${swatch([95, 220, 211], 'line')}>Teal outline — the county you are comparing</${KeyRow}>`}
-        ${layers.heatmap && html`<${KeyRow} icon=${swatch([255, 190, 90], 'area', 'filter:blur(2px)')}><b>Heat glow</b> — where people live (population, weighted by the layer)</${KeyRow}>`}
-        ${layers.facilities && topic === 'healthcare' && Object.values(facilityTypes).map(f => html`<${KeyRow} icon=${swatch(f.color)}>${f.label}</${KeyRow}>`)}
-        ${layers.plants && topic === 'energy' && html`<li class="mk-fuels"><span class="mk-sub">Power plants · column height = capacity · faint = planned</span>
-          <span class="mk-chips">${FUEL_KEY.map(([k, l]) => html`<span>${swatch(techColors[k], 'col')}${l}</span>`)}</span></li>`}
-        ${layers.envsites && topic === 'environment' && html`
-          <${KeyRow} icon=${swatch([235, 70, 70], 'ring')}>Superfund priority site (NPL)</${KeyRow}>
-          <${KeyRow} icon=${swatch([240, 140, 150])}>Other Superfund site</${KeyRow}>
-          <${KeyRow} icon=${swatch([242, 176, 69])}>Brownfield (green = ready for reuse)</${KeyRow}>
-          <${KeyRow} icon=${swatch([170, 120, 235])}>Toxic release facility · size = pounds released</${KeyRow}>`}
-        ${layers.boundaries && html`<${KeyRow} icon=${swatch([200, 210, 225], 'line')}>State and county borders</${KeyRow}>`}
-        ${layers.labels && html`<${KeyRow} icon=${html`<i class="mk-sw is-text">Aa</i>`}>State and city names</${KeyRow}>`}
-        ${layers.terrain && html`<${KeyRow} icon=${swatch([150, 140, 120], 'area')}>Relief from real elevation (USGS / SRTM)</${KeyRow}>`}
-        <li class="mk-tip">Hover a county for its numbers; click it for a full card.</li>
-      </ul>
+      <div class="mk-sec">
+        <p class="mk-sub">Also on the map</p>
+        <ul class="mk-list">
+          ${highlights > 0 && html`<${KeyRow} icon=${swatch([255, 190, 80], 'area')}><b>Amber glow</b> — the ${highlights === 1 ? 'county' : `${highlights.toLocaleString()} counties`} this finding is about</${KeyRow}>`}
+          ${highlights > 0 && highlights <= 12 && html`<${KeyRow} icon=${swatch(radar, 'ring')}><b>Cyan radar rings</b> — pinpoint the place the finding names</${KeyRow}>`}
+          ${plants && html`<li class="mk-fuels"><span class="mk-row">${swatch(techColors.wind, 'col')}<span><b>Tall thin spikes = power plants</b> (EIA). Height = capacity in MW; colour = fuel; faint = planned, not yet built.</span></span>
+            <span class="mk-chips">${FUEL_KEY.map(([k, l]) => html`<span>${swatch(techColors[k], 'col')}${l}</span>`)}</span></li>`}
+          ${env && html`
+            <${KeyRow} icon=${swatch([235, 70, 70], 'ring')}><b>Red ring</b> — Superfund priority site (NPL)</${KeyRow}>
+            <${KeyRow} icon=${swatch([240, 140, 150])}>Other Superfund site</${KeyRow}>
+            <${KeyRow} icon=${swatch([242, 176, 69])}>Brownfield (green = ready for reuse)</${KeyRow}>
+            <${KeyRow} icon=${swatch([170, 120, 235])}>Toxic release facility · bigger = more pounds released</${KeyRow}>`}
+          ${fac && Object.values(facilityTypes).map(f => html`<${KeyRow} icon=${swatch(f.color)}>${f.label}</${KeyRow}>`)}
+          ${selected && html`<${KeyRow} icon=${swatch([252, 236, 200], 'line')}>Cream outline — the county you selected</${KeyRow}>`}
+          ${compare && html`<${KeyRow} icon=${swatch([95, 220, 211], 'line')}>Teal outline — the county you are comparing</${KeyRow}>`}
+          ${layers.heatmap && html`<${KeyRow} icon=${swatch([255, 190, 90], 'area', 'filter:blur(2px)')}><b>Heat glow</b> — where people live</${KeyRow}>`}
+          ${layers.boundaries && html`<${KeyRow} icon=${swatch([200, 210, 225], 'line')}>State and county borders</${KeyRow}>`}
+          ${layers.labels && html`<${KeyRow} icon=${html`<i class="mk-sw is-text">Aa</i>`}>State and city names</${KeyRow}>`}
+          ${layers.terrain && html`<${KeyRow} icon=${swatch([150, 140, 120], 'area')}>Relief from real elevation (USGS / SRTM)</${KeyRow}>`}
+        </ul>
+      </div>
+      <div class="mk-sec">
+        <button class="text-link small mk-method" aria-expanded=${String(method)} onClick=${() => setMethod(!method)}>${method ? 'Hide method & source' : 'Method & source'}</button>
+        ${method && html`${d.source && html`<p class="mk-note muted">${d.source}</p>`}
+          <p class="mk-note muted">${d.real ? `GeoAmCan public data · snapshot ${d.vintage || ''}` : 'Illustrative layer'}</p>`}
+        <p class="mk-note muted mk-tip">Hover a county for its numbers; click it for a full card.</p>
+      </div>
     </div>`}
   </section>`;
 }

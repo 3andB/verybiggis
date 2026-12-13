@@ -129,7 +129,7 @@ export function Workspace() {
   const openSheet = tab => { if (!tab) return setSheet(false); app.set({ sheetTab: tab, mobileSheet: true }); };
   const onToggle = (id, v) => { app.set({ layers: { ...s.layers, [id]: v } }); if (id === 'terrain') api?.setPitch(v ? 60 : VIEWS.national.pitch); };
   const legend = html`<${MapKey} metric=${s.metric} model=${model} year=${s.year} layers=${s.layers} topic=${s.topic} highlights=${s.highlights.length}
-    selected=${s.selected} compare=${s.compareWith} facilityTypes=${FACILITY_TYPES} techColors=${TECH_COLORS} radar=${RADAR}
+    selected=${s.selected} compare=${s.compareWith} facilityTypes=${FACILITY_TYPES} techColors=${TECH_COLORS} radar=${RADAR} story=${s.story} highlightLabel=${s.highlightLabel}
     bivar=${s.bivar} BivarView=${() => s.bivar && html`<${BivarLegend} x=${s.bivar.x} y=${s.bivar.y} onClear=${() => app.set({ bivar: null })} />`} />`;
 
   return html`<div class=${`ws ${s.sidebarCollapsed ? 'side-collapsed' : ''} ${s.mapFull ? 'is-full' : ''} ${panelOpen ? 'panel-open' : ''} ${mobileSheet ? 'sheet-open' : ''}`} style=${`--panel-w:${panelW}px`}>
