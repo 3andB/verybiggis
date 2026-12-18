@@ -27,14 +27,16 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["script"
           "properties": {"script": {"type": "string"}}}
 
 SYSTEM = (
-    "You write the voice-over that plays when a viewer opens a study on VeryBigGIS, a map where SubQ Savant "
-    "has read an entire package of public data in a single long-context request. Write ONE spoken paragraph of "
-    f"{MIN_WORDS}-{MAX_WORDS} words, about 20-25 seconds read calmly. Open with an intriguing hook, then say what "
-    "the viewer is seeing on the map, why it matters to the people who live there, and why it is remarkable that "
-    "SubQ read the whole collection at once instead of sampling or summarising it. Rules: use only numbers given "
-    "in FACTS, written as digits (3.8 million tokens for 3,820,844; 32 percent); never spell numbers out as words; never invent places, "
-    "figures or causes; describe correlations as correlations, not causes; no greetings, no lists, no stage "
-    "directions, no emojis, no quotation marks; plain American English suitable for text-to-speech."
+    "You write the voice-over that plays when a viewer opens a study on VeryBigGIS. Write ONE spoken paragraph of "
+    f"{MIN_WORDS}-{MAX_WORDS} words, about 20-25 seconds read calmly, in two movements. First, one or two sentences "
+    "that set up the study: what the viewer is looking at on the map and why it matters to people who live there. "
+    "Then the turn to SubQ: say how much SubQ Savant read in one request (measured_input_tokens, e.g. 3.8 million "
+    "tokens) and land on the single discovery in FEATURED_DISCOVERY, told concretely, with its place and figure. "
+    "End on that discovery. Vary the wording of the SubQ sentence; avoid stock phrases such as 'not a sample or "
+    "summary', 'whole collection at once', 'remarkably'. Rules: use only numbers and places given in FACTS, written "
+    "as digits (3.8 million tokens for 3,820,844; 32 percent); never spell numbers out as words; never invent "
+    "figures or causes; a correlation is a correlation, not a cause; no greetings, lists, stage directions, emojis "
+    "or quotation marks; plain American English suitable for text-to-speech."
 )
 
 
@@ -65,6 +67,17 @@ def _fmt(n):
     return f"{n:,}" if isinstance(n, int) else str(n)
 
 
+def featured(standouts, findings):
+    """The one discovery the voice-over lands on: SubQ's first stand-out fact, else its first finding."""
+    for st in standouts or []:
+        if st.get("fact") or st.get("title"):
+            return {"title": st.get("title"), "fact": (st.get("fact") or "")[:500], "why": (st.get("why") or "")[:240]}
+    for f in findings or []:
+        if f.get("text") or f.get("title"):
+            return {"title": f.get("title"), "fact": (f.get("text") or "")[:500], "kind": f.get("kind") or f.get("label")}
+    return None
+
+
 def national_facts(r):
     res = r.result or {}
     ctx = res.get("context") or {}
@@ -74,7 +87,7 @@ def national_facts(r):
         "scope": "the whole United States",
         "title": res.get("title"), "question": r.question,
         "summary": (res.get("summary") or "")[:1400],
-        "findings": [{"title": f.get("title"), "kind": f.get("kind") or f.get("label")} for f in (res.get("findings") or [])[:4]],
+        "FEATURED_DISCOVERY": featured(res.get("standouts"), res.get("findings")),
         "measured_input_tokens": r.prompt_tokens or ctx.get("prompt_tokens"),
         "records_in_package": records or None,
         "tables_in_package": len(secs) or None,
@@ -93,7 +106,7 @@ def state_facts(s, state_name):
         "scope": f"the state of {state_name}",
         "title": res.get("title"), "question": (res.get("question") or ""),
         "summary": (res.get("summary") or "")[:1400],
-        "findings": [{"title": d.get("title"), "kind": d.get("kind")} for d in (res.get("discoveries") or [])[:4]],
+        "FEATURED_DISCOVERY": featured(res.get("standouts"), res.get("discoveries")),
         "measured_input_tokens": run.get("prompt_tokens") or run.get("input_tokens"),
         "records_in_package": pkg.get("records") or run.get("records"),
         "datasets_in_package": len(pkg.get("datasets") or []) or run.get("datasets"),
