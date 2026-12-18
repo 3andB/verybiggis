@@ -5,7 +5,7 @@ import { fitState, mapApi, stopStory, startStateStudies } from './actions.js';
 
 const BY_ABBR = Object.fromEntries(Object.entries(STATES).map(([f, [, ab]]) => [ab.toLowerCase(), f]));
 
-export const ROUTES = ['home', 'how', 'explore', 'care', 'library'];
+export const ROUTES = ['home', 'how', 'explore', 'care', 'library', 'discoveries'];
 // Old links: no accounts in this standalone demo; Saved research became the Library.
 const REDIRECTS = { saved: 'library', signin: 'explore', signup: 'explore', forgot: 'explore', reset: 'explore', account: 'explore' };
 const TOPICS = ['healthcare', 'education', 'housing', 'economy', 'resilience', 'investment', 'energy', 'environment'];
