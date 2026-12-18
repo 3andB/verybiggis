@@ -97,7 +97,7 @@ function NowView({ st }) {
       <${Counter} value=${rows('tracts')} label="census tracts" />
       <${Counter} value=${rows('hospitals') + rows('health_centers') + rows('nursing_homes')} label="hospitals, clinics & nursing homes" />
     </div>
-    <p class="sq-scale">That is about <strong>${fmt.int(pkg.est_tokens / NOVEL_TOKENS)} novels</strong> or <strong>${fmt.int(pkg.est_tokens / PAGE_TOKENS)} pages</strong>
+    <p class="sq-scale">That is about <strong>${fmt.int(pkg.est_tokens / NOVEL_TOKENS)} novels</strong> or <strong>${fmt.int(pkg.est_tokens / PAGE_TOKENS)} pages</strong>${' '}
       of data, read at once — no search, no retrieval, no sampling. SubQ Savant’s 4-million-token window holds it all.</p>`}
 
     ${now ? html`<div class="sq-run">

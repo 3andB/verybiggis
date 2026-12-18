@@ -844,3 +844,32 @@
   .ph-sheet .map-key{width:auto;max-height:none!important;flex:none}
   .ph-sheet .mk-body{overflow:visible!important}
 }
+
+/* ===== Narrator switch (left column, above Powered by) ===== */
+.narrator{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 12px;margin:0 0 10px;border-radius:12px;cursor:pointer;
+  border:1px solid var(--line-strong);background:rgba(245,240,230,.03);color:var(--ink-soft);font:600 13.5px var(--font-ui);transition:background .2s,border-color .2s,color .2s}
+.narrator:hover{background:rgba(245,240,230,.07)}
+.narrator:focus-visible{outline:3px solid #f2b045;outline-offset:2px}
+.narrator.is-on{border-color:rgba(242,176,69,.55);background:linear-gradient(135deg,rgba(242,176,69,.14),rgba(95,220,211,.06));color:var(--ink)}
+.nr-icon{display:grid;place-items:center;color:var(--ink-mute)}
+.narrator.is-on .nr-icon{color:#f2b045}
+.nr-label{flex:1;text-align:left}
+.nr-state{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mute)}
+.narrator.is-on .nr-state{color:#f2b045}
+.nr-bars{display:none;align-items:flex-end;gap:2px;height:14px}
+.nr-bars i{width:3px;border-radius:2px;background:#f2b045;height:30%;animation:nr-bar 1s ease-in-out infinite}
+.nr-bars i:nth-child(2){animation-delay:-.3s}.nr-bars i:nth-child(3){animation-delay:-.6s}.nr-bars i:nth-child(4){animation-delay:-.15s}
+.narrator.is-speaking .nr-bars{display:inline-flex}
+.nr-track{position:relative;flex:none;width:32px;height:18px;border-radius:999px;background:rgba(245,240,230,.14);transition:background .2s}
+.nr-track i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#f5f0e6;transition:transform .2s var(--ease)}
+.narrator.is-on .nr-track{background:#f2b045}.narrator.is-on .nr-track i{transform:translateX(14px);background:#1a1206}
+.narrator.is-compact{justify-content:center;padding:8px;gap:0}.narrator.is-compact .nr-track{display:none}
+@keyframes nr-bar{0%,100%{height:25%}50%{height:100%}}
+@media (prefers-reduced-motion:reduce){.nr-bars i{animation:none;height:60%}}
+
+/* Narrator waiting for the browser's first touch: a gentle pulse and "Tap to hear". */
+.narrator.is-blocked{border-color:var(--amber-300);animation:nr-pulse 1.6s ease-in-out infinite}
+.narrator.is-blocked .nr-state{color:var(--amber-300);font-weight:600}
+@keyframes nr-pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,176,69,.45)}50%{box-shadow:0 0 0 6px rgba(242,176,69,0)}}
+@media (prefers-reduced-motion:reduce){.narrator.is-blocked{animation:none}}
+.narrator.is-blocked .nr-label,.narrator.is-blocked .nr-bars{display:none}

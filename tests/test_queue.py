@@ -25,6 +25,14 @@ def _test_snapshot():
 def jobs(monkeypatch):
     from app import app
     monkeypatch.setenv("RESEARCH_DISPATCHER", "0")
+    # The tests are written for SubQ's published Start-tier limits: pin them, so the live .env and any limit
+    # learned from SubQ's 429s (data/subq-learned.json) don't change what the tests expect.
+    import subq_limits
+    for k, v in {"SUBQ_RPM": "250", "SUBQ_ITPM": "5000000", "SUBQ_OTPM": "500000", "SUBQ_TPM": "5500000",
+                 "SUBQ_MAX_CONCURRENT": "10", "SUBQ_MAX_CONCURRENT_INPUT": "5000000", "SUBQ_CONTEXT_WINDOW": "4000000",
+                 "SUBQ_OUTPUT_COUNTS_CONCURRENT": "1"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(subq_limits, "LEARNED", "/nonexistent/subq-learned.json")
     with app.app_context():
         busy = ResearchRequest.query.filter(ResearchRequest.status.in_(["running", "queued"]),
                                             ResearchRequest.ip_hash != TAG).count()

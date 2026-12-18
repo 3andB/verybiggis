@@ -11,9 +11,9 @@
 .st-hero h1{font-size:clamp(38px,5.6vw,72px);max-width:15ch}
 .st-hero h1 em{font-style:italic;color:var(--amber-300)}
 .st-lede{font-size:clamp(17px,1.6vw,21px);line-height:1.55;color:var(--ink-soft);max-width:62ch;margin:22px 0 0}
-.st-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:40px 0 0}
-.st-big div{border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:rgba(255,255,255,.02)}
-.st-big b{display:block;font:500 clamp(30px,3.4vw,44px)/1 var(--font-display);color:var(--ink)}
+.st-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:40px 0 0}
+.st-big div{min-width:0;container-type:inline-size;border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:rgba(255,255,255,.02)}
+.st-big b{display:block;font:500 clamp(26px,19cqi,44px)/1 var(--font-display);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
 .st-big span{display:block;margin-top:8px;font-size:13px;color:var(--ink-mute);line-height:1.35}
 .st-big small{display:block;margin-top:6px;font-size:12px;color:var(--amber-300)}
 .st-sec{padding:56px 0;border-top:1px solid var(--line)}
@@ -37,6 +37,21 @@
 .st-shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-top:22px}
 .st-shots figure{margin:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#050b15}
 .st-shots img{display:block;width:100%;height:auto}
+.st-shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;position:relative}
+.st-shot::after{content:"⤢";position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+  background:rgba(5,11,21,.75);color:#f5f0e6;font-size:16px;opacity:0;transition:opacity .2s}
+.st-shot:hover::after,.st-shot:focus-visible::after{opacity:1}
+.st-shot:focus-visible{outline:3px solid #f2b045;outline-offset:-3px}
+dialog.lb{max-width:none;max-height:none;width:100vw;height:100vh;margin:0;padding:0;border:0;background:rgba(3,7,14,.94);color:#f5f0e6}
+dialog.lb::backdrop{background:rgba(3,7,14,.85)}
+.lb-fig{margin:0;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto;padding:56px 72px 18px}
+.lb-fig img{max-width:100%;max-height:100%;margin:auto;object-fit:contain;border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.lb-cap{display:flex;gap:16px;justify-content:space-between;align-items:baseline;padding-top:12px;font-size:14px;color:#cfc8ba}
+.lb-cap a{color:#8fe9e2;white-space:nowrap}
+.lb-btn{position:absolute;width:48px;height:48px;border-radius:50%;border:1px solid rgba(245,240,230,.2);background:rgba(245,240,230,.08);color:#f5f0e6;font-size:22px;cursor:pointer}
+.lb-btn:hover{background:rgba(95,220,211,.2)}
+.lb-close{top:12px;right:14px}.lb-prev{left:14px;top:50%;transform:translateY(-50%)}.lb-next{right:14px;top:50%;transform:translateY(-50%)}
+@media (max-width:700px){.lb-fig{padding:56px 10px 14px}.lb-prev,.lb-next{top:auto;bottom:60px;transform:none}}
 .st-shots figcaption{padding:10px 12px;font-size:13px;color:var(--ink-soft);line-height:1.45}
 .st-table{width:100%;border-collapse:collapse;margin-top:22px;font-size:14px}
 .st-table th{text-align:left;font-weight:600;color:var(--ink-mute);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
@@ -74,7 +89,7 @@
     <p class="st-lede">Every State Intelligence Study is one request: a state's complete public evidence for one topic,
       every record from up to a dozen GeoAmCan datasets, read in a single pass of SubQ Savant's 4-million-token window.
       Then we ran them side by side, as many as SubQ's new limits allow, to test the context window and the rate
-      limits at the same time. Nothing here is estimated: every figure comes from SubQ's usage records and our own clock.</p>
+      limits at the same time. Nothing here is estimated: every figure comes from SubQ's usage records and our own clock. On deadline day SubQ's Build tier began enforcing a 1M concurrent-input limit (its docs say 10M), so the last studies were narrowed to fit under that limit (300k–740k tokens each); every narrowed study says so.</p>
     <p class="st-live" id="st-live" hidden><i></i><span></span></p>
     <div class="st-big" id="st-big"></div>
   </div>
@@ -135,6 +150,30 @@
   </div>
 </div></section>
 
+<dialog class="lb" id="lb" aria-label="Screenshot, full size">
+  <figure class="lb-fig"><img id="lb-img" alt=""><figcaption class="lb-cap"><span id="lb-cap"></span><a id="lb-open" target="_blank" rel="noopener">Open original ↗</a></figcaption></figure>
+  <button class="lb-btn lb-close" type="button" aria-label="Close">✕</button>
+  <button class="lb-btn lb-prev" type="button" aria-label="Previous screenshot">‹</button>
+  <button class="lb-btn lb-next" type="button" aria-label="Next screenshot">›</button>
+</dialog>
+<script>
+// Full-size screenshots: click any shot; ‹ › or arrow keys move through that state's shots; Esc or a click outside closes.
+(() => {
+  const lb = document.getElementById('lb'); let list = [], at = 0;
+  const show = k => { at = (k + list.length) % list.length; const f = list[at];
+    document.getElementById('lb-img').src = f.src; document.getElementById('lb-img').alt = f.caption;
+    document.getElementById('lb-cap').textContent = `${f.caption}  ·  ${at + 1} of ${list.length}`; document.getElementById('lb-open').href = f.src; };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.st-shot');
+    if (b) { list = (window.__shots || {})[b.dataset.st] || []; if (list.length) { show(+b.dataset.k); lb.showModal(); } return; }
+    if (e.target === lb || e.target.classList.contains('lb-fig')) lb.close();
+  });
+  lb.querySelector('.lb-close').onclick = () => lb.close();
+  lb.querySelector('.lb-prev').onclick = () => show(at - 1);
+  lb.querySelector('.lb-next').onclick = () => show(at + 1);
+  lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') show(at - 1); if (e.key === 'ArrowRight') show(at + 1); });
+})();
+</script>
 <script>
 (() => {
   const NAMES = {{ state_names|tojson }};
@@ -183,9 +222,9 @@
     el('st-big').innerHTML = [
       [done.length, 'studies completed', `${states.length} state${states.length === 1 ? '' : 's'}`],
       [fmtT(totalIn), 'input tokens processed', 'measured by SubQ'],
-      [`${pk.n}`, 'requests in flight at once', `limit ${L.concurrent}`],
-      [fmtT(pk.tokens), 'input tokens in flight at once', `limit ${fmtT(L.concurrent_input)}`],
-      [fmtT(biggest), 'largest single request', `${(biggest / L.window * 100).toFixed(0)}% of the ${fmtT(L.window)} window`],
+      [`${pk.n}`, 'studies running side by side', 'peak, incl. any waiting on Retry-After'],
+      [fmtT(pk.tokens), 'input tokens scheduled at once', 'admitted or waiting on SubQ capacity'],
+      [fmtT(biggest), 'largest single request', 'one pass, measured by SubQ'],
       [d.totals.r429, 'rate-limit answers (429)', d.totals.r429 ? 'each honored via Retry-After' : 'none so far'],
     ].map(([b, s, sm]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span><small>${esc(sm)}</small></div>`).join('');
 
@@ -290,10 +329,11 @@
       const p = peaks(rs);
       const tokens = rs.reduce((t, r) => t + (r.prompt_tokens || 0), 0);
       const shots = (d.shots[s] || []);
+      (window.__shots = window.__shots || {})[s] = shots;
       return `<section class="st-state"><div class="st-wrap">
         <header><h3>${String(i + 1).padStart(2, '0')} · ${esc(NAMES[s] || s)}</h3>
           <span class="meta">${rs.length} studies · ${fmtT(tokens)} input tokens · ${fmtD(end - start)} wall clock · up to ${p.n} at once</span></header>
-        ${shots.length ? `<div class="st-shots">${shots.map(f => `<figure><img loading="lazy" src="${esc(f.src)}" alt="${esc(f.caption)}"><figcaption>${esc(f.caption)}</figcaption></figure>`).join('')}</div>` : ''}
+        ${shots.length ? `<div class="st-shots">${shots.map((f, k) => `<figure><button type="button" class="st-shot" data-st="${esc(s)}" data-k="${k}" aria-label="View full size: ${esc(f.caption)}"><img loading="lazy" src="${esc(f.src)}" alt="${esc(f.caption)}"></button><figcaption>${esc(f.caption)}</figcaption></figure>`).join('')}</div>` : ''}
         <table class="st-table"><thead><tr><th>Study</th><th>Started</th><th style="text-align:right">Input tokens</th><th>Window used</th><th style="text-align:right">Output</th><th style="text-align:right">Duration</th><th>Ran alongside</th></tr></thead><tbody>
         ${rs.map(r => { const fin = r.finished || Date.now() / 1000;
           const overlap = runs.filter(o => o !== r && o.started < fin && (o.finished || Date.now() / 1000) > r.started).length;

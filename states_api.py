@@ -3,6 +3,7 @@
 The payload for one state mirrors the national /api/public/status shape (package, now, line, latest, facts),
 so the same map windows (context numbers, next questions, stand-out facts, SubQ analysis) show the state.
 """
+import os
 import time
 
 from flask import Blueprint, abort, jsonify
@@ -103,14 +104,14 @@ def _geo_counts(fips):
 
 def _study(s, req):
     d = {"id": s.id, "category": s.category, "part": s.part, "status": s.status, "run": s.run,
-         "package": s.package and {k: s.package.get(k) for k in ("est_tokens", "records", "datasets", "sections", "narrowed")},
+         "package": s.package and {k: s.package.get(k) for k in ("est_tokens", "records", "datasets", "sections", "narrowed", "chars", "counties")},
          "finished_at": s.finished_at and s.finished_at.isoformat(), "job_id": s.research_request_id}
     if s.result:
         d["title"] = s.result.get("title")
         d["summary"] = s.result.get("summary")
     if req and req.status in ("queued", "running"):
         d["status"] = "processing" if req.status == "running" else "pending"
-        d["progress"] = {k: (req.progress or {}).get(k) for k in ("phase", "reasoning_chunks", "tokens", "est_tokens", "waiting_for")}
+        d["progress"] = {k: (req.progress or {}).get(k) for k in ("phase", "reasoning_chunks", "tokens", "est_tokens", "waiting_for", "partial", "waiting")}
     return d
 
 
@@ -127,6 +128,39 @@ def states_index():
             key = status if status in ("completed", "processing", "pending", "unavailable") else "pending"
             out[st][key] += n
     return jsonify({"states": out})
+
+
+_lib_cache = {"t": 0.0, "v": None}
+
+
+@bp.get("/studies")
+def state_library():
+    """Every completed state study, for the homepage library (measured run figures, thumbnail)."""
+    if time.time() - _lib_cache["t"] < 60 and _lib_cache["v"] is not None:
+        return jsonify(_lib_cache["v"])
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "img", "runs")
+    out = []
+    for s in StateStudy.query.filter(StateStudy.status == "completed", StateStudy.result.isnot(None)) \
+            .order_by(StateStudy.finished_at.desc()).all():
+        usps = STATES.get(s.state, s.state)
+        res, run, pkg = s.result or {}, s.run or {}, s.package or {}
+        n = CATEGORIES.index(s.category) + 1 if s.category in CATEGORIES else 0
+        name = f"{n:02d}-{s.category}"
+        thumb = f"/static/img/runs/{usps}/thumb/{name}.webp"
+        full = f"/static/img/runs/{usps}/{name}.png"
+        out.append({"state": s.state, "usps": usps, "category": s.category, "title": res.get("title"),
+                    "question": res.get("question"), "summary": (res.get("summary") or "")[:280],
+                    "prompt_tokens": run.get("prompt_tokens") or run.get("input_tokens"),
+                    "duration_s": run.get("duration_s"), "records": pkg.get("records") or run.get("records"),
+                    "datasets": len(pkg.get("datasets") or []) or run.get("datasets"),
+                    "standouts": len(res.get("standouts") or []), "complete_package": run.get("complete_package", not pkg.get("narrowed")),
+                    "thumb": thumb if os.path.exists(os.path.join(root, usps, "thumb", name + ".webp")) else
+                             (full if os.path.exists(os.path.join(root, usps, name + ".png")) else None),
+                    "finished": s.finished_at and s.finished_at.isoformat()})
+    v = {"studies": out, "states": len({x["state"] for x in out}),
+         "tokens": sum(x["prompt_tokens"] or 0 for x in out)}
+    _lib_cache.update(t=time.time(), v=v)
+    return jsonify(v)
 
 
 @bp.get("/<ab>")
@@ -156,7 +190,8 @@ def state_detail(ab):
             now.append({"id": s["job_id"], "question": r.question if r else s["category"], "phase": s["progress"]["phase"],
                         "reasoning_chunks": s["progress"].get("reasoning_chunks") or 0, "tokens": s["progress"].get("tokens") or 0,
                         "est_tokens": s["progress"].get("est_tokens"), "elapsed": time.time() - (r.started_at.timestamp() if r and r.started_at else time.time()),
-                        "sections": package["sections"], "scope": STATES[fips]})
+                        "sections": package["sections"], "scope": STATES[fips], "category": s["category"],
+                        "partial": (s["progress"] or {}).get("partial") or {}, "waiting": (s["progress"] or {}).get("waiting") or 0})
         elif s["status"] == "pending" and s["job_id"]:
             r = reqs.get(s["job_id"])
             line.append({"position": len(line) + 1, "question": r.question if r else s["category"],

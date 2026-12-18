@@ -4,7 +4,7 @@ import { html, useEffect, useState } from '../../lib/preact.js';
 import { useApp, app, closeModal } from '../../state/store.js';
 import { api } from '../../services/http.js';
 import { fetchStateStudy, stateStudyList, playStateStudy, gotoStateFact, mapApi } from '../../state/actions.js';
-import { useCountUp, dur, tok, phaseName } from '../research/PublicStage.js';
+import { useCountUp, dur, tok, phaseName, useTick, TOK_PER_CHUNK } from '../research/PublicStage.js';
 import { MiniMap } from '../research/MiniMap.js';
 import { STATES } from '../../data/geography.js';
 import { STATE_STUDIES } from '../../data/stateStudies.js';
@@ -38,7 +38,7 @@ function PackageRows({ coverage, used, window: win }) {
 export function StateSubQ({ fips, sid }) {
   const detail = useApp(s => (s.stateDetail?.fips === fips ? s.stateDetail : null));
   const list = stateStudyList(fips);
-  const [sel, setSel] = useState(sid || list[0]?.id || 'how');
+  const [sel, setSel] = useState(sid === 'now' ? 'how' : sid || (detail?.now?.length ? 'how' : list[0]?.id) || 'how');
   const name = STATES[fips][0];
   const now = detail?.now?.[0];
   const rows = Object.fromEntries((detail?.studies || []).map(x => [x.category, x]));
@@ -60,9 +60,50 @@ export function StateSubQ({ fips, sid }) {
       })}
     </nav>
     <div class="sq-detail thin-scroll">
-      ${sel === 'how' ? html`<${HowView} fips=${fips} detail=${detail} />` : html`<${StudyReport} fips=${fips} sid=${sel} key=${sel} />`}
+      ${sel === 'how' ? (now ? html`<${LiveView} fips=${fips} detail=${detail} now=${now} />` : html`<${HowView} fips=${fips} detail=${detail} />`) : html`<${StudyReport} fips=${fips} sid=${sel} key=${sel} />`}
     </div>
   </div>`;
+}
+
+const PHASES = ['sending', 'reading', 'reasoning', 'writing', 'validating'];
+
+// Live: the study SubQ is reading for this state right now (same view as the national live analysis).
+function LiveView({ fips, detail, now }) {
+  useTick();
+  const name = STATES[fips][0];
+  const drift = detail?.receivedAt ? (Date.now() - detail.receivedAt) / 1000 : 0;
+  const elapsed = (now.elapsed || 0) + drift;
+  const pi = PHASES.indexOf(now.phase);
+  const row = (detail?.studies || []).find(x => x.category === now.category);
+  const pkg = row?.package || {};
+  const est = now.est_tokens || pkg.est_tokens || 0;
+  const ETA = 330;   // typical state-study duration (s), from completed runs
+  return html`<section class="sq-now">
+    <p class="sq-kicker"><span class="ps-dot is-live"></span> Live analysis · ${name}</p>
+    <h2 class="sq-q">“${now.question}”</h2>
+    <div class="sq-counters">
+      <${Counter} big value=${est} label="tokens in one request" />
+      <${Counter} value=${pkg.records || 0} label="evidence records" />
+      <${Counter} value=${(pkg.datasets || []).length} label="datasets" />
+      <${Counter} value=${pkg.counties || 0} label="counties" />
+    </div>
+    <p class="sq-scale">About <strong>${fmt.int((pkg.chars || est * 3.2) / PAGE_CHARS)} printed pages</strong> of ${name} evidence, sent to SubQ Savant in a single request — no search, no retrieval, no sampling.</p>
+    ${pkg.narrowed?.length > 0 && html`<p class="sq-note is-warn"><b>Narrowed:</b> ${pkg.narrowed.join(' · ')}</p>`}
+    <div class="sq-run">
+      <ol class="sq-phases">${PHASES.map((p, i) => html`<li class=${i < pi ? 'done' : i === pi ? 'on' : ''}><span></span>${phaseName(p)}</li>`)}</ol>
+      <div class="sq-run-stats">
+        <div><b>${dur(elapsed)}</b><span>elapsed</span></div>
+        <div><b>${ETA - elapsed > 20 ? `≈ ${dur(ETA - elapsed)}` : 'any moment'}</b><span>left (typical run)</span></div>
+        <div><b>${tok((now.reasoning_chunks || 0) * TOK_PER_CHUNK)}</b><span>reasoning tokens</span></div>
+        <div><b>${tok(now.tokens || 0)}</b><span>answer tokens</span></div>
+      </div>
+      ${now.waiting > 0 && html`<p class="ps-warn">SubQ is at capacity · retrying in ${now.waiting}s</p>`}
+      ${(now.partial?.title || now.partial?.regions?.length > 0) && html`<div class="sq-partial"><p class="sq-sub">Taking shape</p>
+        ${now.partial.title && html`<strong>${now.partial.title}</strong>`}
+        <div class="ps-chips">${(now.partial.regions || []).map(r => html`<span class="chip chip-static">${r}</span>`)}</div></div>`}
+    </div>
+    ${detail?.line?.length > 0 && html`<p class="sq-sub">${detail.line.length} more ${name} ${detail.line.length === 1 ? 'study' : 'studies'} waiting in line</p>`}
+  </section>`;
 }
 
 function HowView({ fips, detail }) {

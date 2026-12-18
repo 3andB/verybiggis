@@ -14,6 +14,7 @@ import { AskPanel } from '../components/research/AskPanel.js';
 import { PublicStage, TitleBar, SubQMini } from '../components/research/PublicStage.js';
 import { SubQWindow, QueuePanel, PackageNumbers, FactsCard } from '../components/research/SubQWindow.js';
 import { PhoneTop, PhoneBottom } from '../components/research/PhoneStage.js';
+import { NarratorSwitch } from '../components/ui/NarratorSwitch.js';
 import { CountyCard } from '../components/map/CountyCard.js';
 import { StateNav } from '../components/state/StateNav.js';
 import { StatePanel, StateTitleBar, StateDetailPoller } from '../components/state/StatePanel.js';
@@ -168,6 +169,7 @@ export function Workspace() {
           <${Icon} name=${n.icon} size=${21} /><span>${n.label}</span></a>`)}
       </nav>
       <div class="ws-side-foot">
+        <${NarratorSwitch} compact=${s.sidebarCollapsed} />
         ${!s.sidebarCollapsed && html`<${PoweredBy} variant="stack" />`}
         <button class="ws-collapse" onClick=${() => { app.set({ sidebarCollapsed: !s.sidebarCollapsed }); setTimeout(() => api?.resize(), 320); }} aria-label=${s.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <${Icon} name=${s.sidebarCollapsed ? 'chevR' : 'chevL'} size=${18} /><span>Collapse</span>
@@ -236,6 +238,7 @@ export function Workspace() {
       </div>`}
       <div class="panel-body">
         ${phone ? html`<div class="sheet-scroll thin-scroll ph-sheet">
+            <${NarratorSwitch} />
             <${StateNav} />
             <${LayerChips} topic=${topic} metric=${s.metric} bivar=${s.bivar} onPick=${() => openSheet(null)} />
             <${MapKey} metric=${s.metric} model=${model} year=${s.year} layers=${s.layers} topic=${s.topic} highlights=${s.highlights.length}

@@ -29,6 +29,14 @@ WINDOW = int(os.environ.get("SUBQ_CONTEXT_WINDOW", "4000000"))
 OUT_RESERVE = int(os.environ.get("SUBQ_STATE_MAX_TOKENS", "100000"))
 INSTR_RESERVE = 12_000
 BUDGET = int((WINDOW - OUT_RESERVE - INSTR_RESERVE) * 0.95)
+# A provider allocation smaller than the window (SubQ Build tier currently enforces 1M concurrent input tokens
+# for Savant, below its documented 10M) caps one request below the window. SUBQ_STATE_BUDGET sets that cap;
+# the narrowing it forces is recorded in each package and shown with the study.
+ALLOC_BUDGET = int(os.environ.get("SUBQ_STATE_BUDGET") or 0)
+ALLOC_NOTE = os.environ.get("SUBQ_STATE_BUDGET_NOTE") or ""
+ALLOC_MAX = int(os.environ.get("SUBQ_STATE_BUDGET_MAX") or 0)
+if ALLOC_BUDGET:
+    BUDGET = min(BUDGET, ALLOC_BUDGET)
 
 # name, lead question, primary datasets, complementary datasets (dropped first when narrowing).
 STUDIES = {
@@ -411,7 +419,7 @@ FINE_LEVELS = ("block_group", "county_subdivision", "place", "zcta", "postal_zip
 ONE_COMPONENT = {"acs-insurance tract": ("B27010", "acs-insurance tract level: kept B27010 (coverage type by age, incl. uninsured); B27001 kept at county level")}
 
 
-def build_package(fips, category, *, drop=(), recent_only=False, coarse=False, latest_only=False):
+def build_package(fips, category, *, drop=(), recent_only=False, coarse=False, latest_only=False, county_only=False):
     """Assemble one study package. Returns dict(text, est_tokens, records, datasets, coverage, index)."""
     name, question, primary, comp = STUDIES[category]
     state = FIPS_USPS[fips]
@@ -433,6 +441,11 @@ def build_package(fips, category, *, drop=(), recent_only=False, coarse=False, l
             if fine:
                 narrowed_levels.append(f"{base}: kept tract and county levels, dropped {', '.join(t.split(' ', 1)[1] for t in fine)}")
                 tables = [(t, r) for t, r in tables if t not in fine]
+        if county_only:
+            sub = [t for t, _ in tables if t.endswith((" tract",) + tuple(" " + lv for lv in FINE_LEVELS))]
+            if sub and len(sub) < len(tables):
+                narrowed_levels.append(f"{base}: county level only (dropped {', '.join(t.split(' ', 1)[1] for t in sub)})")
+                tables = [(t, r) for t, r in tables if t not in sub]
         n_rows = 0
         for title, rows in tables:
             if latest_only and title in ONE_COMPONENT:
@@ -473,6 +486,7 @@ def build_package(fips, category, *, drop=(), recent_only=False, coarse=False, l
             f"## Datasets and provenance\n{prov}\n"
             + (f"\nNot available for this state at build time: {', '.join(missing)}\n" if missing else "")
             + ("\n## Documented reductions\n" + "\n".join(f"- {r}" for r in reductions) + "\n" if reductions else "")
+            + (f"\n## Scope narrowed to fit the provider allocation\n{ALLOC_NOTE}\n" if ALLOC_BUDGET and (drop or narrowed_levels or recent_only or latest_only) else "")
             + (f"\n## Narrowed to fit one request\nDropped: {', '.join(drop)}\n" if drop else "")
             + "".join(f"Geography narrowed: {x}.\n" for x in narrowed_levels)
             + ("Time series keep only their latest period.\n" if latest_only else "Long time series keep their latest 5 periods.\n" if recent_only else "")
@@ -502,16 +516,42 @@ def fit_package(fips, category):
     name, question, primary, comp = STUDIES[category]
     drop = []
     pkg = build_package(fips, category)
+    if ALLOC_BUDGET and pkg["est_tokens"] > BUDGET:
+        # Allocation mode (deadline): one build at the tightest geography/time scope, keeping every dataset;
+        # then drop complementary datasets only if still needed. Far fewer rebuilds than the stepwise path.
+        # Up to ALLOC_MAX (one request alone within SubQ's concurrent-input cap) keeps every dataset; only
+        # packages over that drop complementary datasets.
+        # Aim for BUDGET (small enough for several studies side by side under the allocation); if even
+        # dropping every complementary dataset can't get there, keep the fullest version that fits ALLOC_MAX.
+        cap = max(BUDGET, ALLOC_MAX)
+        tight = {"coarse": True, "latest_only": True, "county_only": True}
+        pkg = build_package(fips, category, **tight)
+        fallback = pkg if pkg["est_tokens"] <= cap else None
+        while pkg["est_tokens"] > BUDGET and len(drop) < len(comp):
+            drop.append(comp[len(comp) - 1 - len(drop)])
+            pkg = build_package(fips, category, drop=tuple(drop), **tight)
+            if fallback is None and pkg["est_tokens"] <= cap:
+                fallback = pkg
+        if pkg["est_tokens"] > BUDGET and fallback is not None:
+            pkg = fallback
+        pkg["fits"] = pkg["est_tokens"] <= cap
+        pkg["budget"] = cap
+        if pkg["narrowed"] or drop:
+            pkg["narrowed"] = [f"scope narrowed to {ALLOC_BUDGET:,} tokens: {ALLOC_NOTE}"] + pkg["narrowed"]
+        return pkg
     while pkg["est_tokens"] > BUDGET and len(drop) < len(comp):
         drop.append(comp[len(comp) - 1 - len(drop)])
         pkg = build_package(fips, category, drop=tuple(drop))
     # Then narrow scope in documented steps: overlapping finer geographies, then shorter time series.
-    for step in ({"recent_only": True}, {"recent_only": True, "coarse": True}, {"coarse": True, "latest_only": True}):
+    for step in ({"recent_only": True}, {"recent_only": True, "coarse": True}, {"coarse": True, "latest_only": True},
+                 {"coarse": True, "latest_only": True, "county_only": True}):
         if pkg["est_tokens"] <= BUDGET:
             break
         pkg = build_package(fips, category, drop=tuple(drop), **step)
     pkg["fits"] = pkg["est_tokens"] <= BUDGET
     pkg["budget"] = BUDGET
+    if ALLOC_BUDGET and pkg["narrowed"]:
+        pkg["narrowed"] = [f"scope narrowed to {ALLOC_BUDGET:,} tokens: {ALLOC_NOTE}"] + pkg["narrowed"]
     return pkg
 
 

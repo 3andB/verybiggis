@@ -2,7 +2,9 @@ import os
 
 import click
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, url_for
+import re
+
+from flask import Flask, abort, jsonify, render_template, send_from_directory, url_for
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -78,6 +80,82 @@ def package_size_cmd(path):
         pkg = get_package(snap, scope)
         secs = ", ".join(f"{s['key']} {s['est_tokens'] // 1000}K" for s in pkg["sections"])
         click.echo(f"{pkg['est_tokens']:>10,}  {scope['label'] if scope else 'National, all tables'}  [{secs}]")
+
+
+# Narrated voice-overs, recorded ahead of time (flask narrate) and served from local disk.
+@app.get("/api/narration/<kind>/<ident>")
+def narration_meta(kind, ident):
+    import narration
+    if kind not in ("national", "state") or not re.fullmatch(r"[0-9A-Za-z_-]{1,60}", ident):
+        abort(404)
+    m = narration.meta(kind, ident)
+    if not m or not narration.path_for(kind, ident).exists():
+        abort(404)
+    resp = jsonify({"url": f"/narration/{kind}-{ident}.mp3?v={int(narration.path_for(kind, ident).stat().st_mtime)}",
+                    "script": m["script"], "seconds": m["seconds"], "voice": m["voice"]})
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    return resp
+
+
+@app.get("/narration/<name>.mp3")
+def narration_audio(name):
+    import narration
+    if not re.fullmatch(r"(national|state)-[0-9A-Za-z_-]{1,60}", name):
+        abort(404)
+    resp = send_from_directory(narration.ROOT, f"{name}.mp3", mimetype="audio/mpeg", conditional=True, max_age=31536000)
+    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resp
+
+
+@app.cli.command("narrate")
+@click.option("--national", is_flag=True, help="Every answerable national study.")
+@click.option("--states", is_flag=True, help="Every completed state study.")
+@click.option("--limit", type=int, default=0, help="Stop after this many new narrations.")
+@click.option("--only", default="", help="Comma-separated ids (national) or FIPS-category (state).")
+@click.option("--force", is_flag=True, help="Rewrite and re-record existing narrations.")
+@click.option("--revoice", is_flag=True, help="Re-record existing narrations in speakable form (no new scripts).")
+def narrate_cmd(national, states, limit, only, force, revoice):
+    """Write (SubQ) and record (ElevenLabs) the 20-25 s voice-over for each study; stored in data/narration."""
+    import narration
+    from health_context import STATES as USPS
+    from models import ResearchRequest, StateStudy
+    from research import _done_query
+    from research import STATE_FULL as STATE_NAMES
+    want = {x.strip() for x in only.split(",") if x.strip()}
+    jobs = []
+    if national:
+        for r in _done_query().order_by(ResearchRequest.id.desc()).all():
+            if (r.result or {}).get("answerable", True) is not False and (not want or str(r.id) in want):
+                jobs.append(("national", r.id, lambda r=r: narration.national_facts(r)))
+    if states:
+        for s in StateStudy.query.filter(StateStudy.result.isnot(None)).order_by(StateStudy.finished_at).all():
+            ident = f"{s.state}-{s.category}" + (f"-{s.part}" if s.part else "")
+            if not want or ident in want:
+                jobs.append(("state", ident, lambda s=s: narration.state_facts(s, STATE_NAMES.get(USPS.get(s.state), s.state))))
+    done = 0
+    for kind, ident, facts in jobs:
+        if limit and done >= limit:
+            break
+        if revoice:
+            try:
+                m = narration.revoice(kind, ident)
+            except Exception as exc:  # noqa: BLE001
+                click.echo(f"{kind} {ident}: REVOICE FAILED {str(exc)[:200]}")
+                continue
+            if m and m != "same":
+                done += 1
+                click.echo(f"{kind} {ident}: revoiced {m['seconds']}s — {m['spoken'][:90]}…")
+            continue
+        try:
+            info = narration.narrate(kind, ident, facts(), force=force)
+        except Exception as exc:  # noqa: BLE001 — one failure must not stop the rest
+            click.echo(f"{kind} {ident}: FAILED {str(exc)[:200]}")
+            continue
+        if info == "exists":
+            continue
+        done += 1
+        click.echo(f"{kind} {ident}: {info['words']} words, {info['seconds']}s — {info['script'][:90]}…")
+    click.echo(f"{done} new narrations")
 
 
 @app.cli.command("queue-state-studies")

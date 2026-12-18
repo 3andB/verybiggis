@@ -25,6 +25,7 @@ def dur(s):
 
 
 def main(states):
+    failed = False
     with sync_playwright() as p:
         b = p.chromium.launch(args=ARGS)
         for st in states:
@@ -42,30 +43,42 @@ def main(states):
             pg.goto(f"{SITE}/#explore-state-{st.lower()}", wait_until="networkidle", timeout=90000)
             pg.wait_for_timeout(4500)
             for s in sorted(done, key=lambda x: ORDER.index(x["category"])):
-                i = ORDER.index(s["category"])
-                pg.evaluate("""cat => import('/static/js/state/store.js').then(m => m.app.set({ stateStudyOpen: cat }))""",
-                            s["category"])
-                pg.wait_for_selector(".study-view .run-card", timeout=30000)
-                pg.wait_for_timeout(1200)
-                # light up the first discovery on the map
-                first = pg.query_selector(".sv-d")
-                if first:
-                    first.click()
-                    pg.wait_for_timeout(1500)
-                pg.evaluate("document.querySelector('.study-view').scrollTop = 0")
-                pg.wait_for_timeout(400)
-                name = f"{i + 1:02d}-{s['category']}.png"
-                pg.screenshot(path=os.path.join(out, name))
-                r = s.get("run") or {}
-                caps[name] = (f"{s.get('title') or s['category']} · {tok(r.get('prompt_tokens'))} input tokens in one "
-                              f"request ({(r.get('utilization') or 0) * 100:.0f}% of the 4M window), "
-                              f"{(r.get('records') or 0):,} records from {r.get('datasets')} datasets, "
-                              f"{dur(r.get('duration_s'))} on {r.get('model')}.")
-                print(st, name)
+                try:   # one slow render must not cost the state's other shots; the watcher retries later
+                    i = ORDER.index(s["category"])
+                    pg.evaluate("""cat => import('/static/js/state/store.js').then(m => m.app.set({ stateStudyOpen: cat }))""",
+                                s["category"])
+                    pg.wait_for_selector(".study-view .run-card", timeout=60000)
+                    pg.wait_for_timeout(1200)
+                    # light up the first discovery on the map
+                    first = pg.query_selector(".sv-d")
+                    if first:
+                        first.click()
+                        pg.wait_for_timeout(1500)
+                    pg.evaluate("document.querySelector('.study-view').scrollTop = 0")
+                    pg.wait_for_timeout(400)
+                    name = f"{i + 1:02d}-{s['category']}.png"
+                    pg.screenshot(path=os.path.join(out, name), timeout=120000, animations="disabled")
+                    r = s.get("run") or {}
+                    caps[name] = (f"{s.get('title') or s['category']} · {tok(r.get('prompt_tokens'))} input tokens in one "
+                                  f"request ({(r.get('utilization') or 0) * 100:.0f}% of the 4M window), "
+                                  f"{(r.get('records') or 0):,} records from {r.get('datasets')} datasets, "
+                                  f"{dur(r.get('duration_s'))} on {r.get('model')}.")
+                    print(st, name)
+                except Exception as exc:  # noqa: BLE001
+                    print(st, s["category"], "skipped:", str(exc).splitlines()[0][:120])
+                    failed = True
             pg.close()
             json.dump(caps, open(caps_path, "w"), indent=1)
         b.close()
+    return 1 if failed else 0   # non-zero: the watcher tries this state again next round
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["ID"])
+    rc = main(sys.argv[1:] or ["ID"])
+    try:   # homepage / How it works thumbnails
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import make_thumbs
+        make_thumbs.make(sys.argv[1:] or ["ID"])
+    except Exception as exc:  # noqa: BLE001
+        print("thumbnails:", exc)
+    sys.exit(rc)

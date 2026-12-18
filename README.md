@@ -6,9 +6,14 @@
 
 VeryBigGIS is a geographic intelligence application. A question about American communities goes to SubQ Savant together with one complete, source-cited evidence package: every U.S. county, every census tract, and every hospital, health center, nursing home, power plant and Superfund site. Savant reads all of it in a single context, and its answer comes back as an interactive map that you can replay, inspect and question.
 
+**New: State Intelligence Studies.** A National | State switch opens any state, with eight cross-dataset studies per state built from 39 GeoAmCan datasets. Each study sends that state's evidence for one topic, down to tracts, clinics and ZIP codes, to Savant in a single request. The largest state request SubQ measured was **4,063,541 tokens** (California healthcare), and the state studies were run side by side through a token-aware scheduler to test SubQ's rate limits as well as its context window.
+
 - Live application: **https://verybiggis.com/**
 - Live map and analyses: **https://verybiggis.com/#explore**
-- Study library: **https://verybiggis.com/#studies**
+- Study library (National and State tabs): **https://verybiggis.com/#studies**
+- State View, e.g. Idaho: **https://verybiggis.com/#explore-state-id**
+- The story of the state run (timings, concurrency, screenshots): **https://verybiggis.com/subq-runner**
+- How it works: **https://verybiggis.com/#how**
 
 ![A SubQ Savant finding replayed on the live map](docs/images/live-map-finding.webp)
 
@@ -21,23 +26,24 @@ Built by 3andB, Inc. for the Subquadratic Contextmaxxing Competition. Data is su
 1. [What VeryBigGIS does](#what-verybiggis-does)
 2. [Why we built it](#why-we-built-it)
 3. [Live demonstration](#live-demonstration)
-4. [How we use SubQ Savant](#how-we-use-subq-savant)
-5. [Why long context matters](#why-long-context-matters)
-6. [Geographic data architecture](#geographic-data-architecture)
-7. [How GeoAmCan supplies the evidence](#how-geoamcan-supplies-the-evidence)
-8. [How geographic context is assembled](#how-geographic-context-is-assembled)
-9. [How a question becomes an interactive map](#how-a-question-becomes-an-interactive-map)
-10. [Example research questions](#example-research-questions)
-11. [Real findings and case studies](#real-findings-and-case-studies)
-12. [Data sources and provenance](#data-sources-and-provenance)
-13. [Architecture](#architecture)
-14. [Installation](#installation)
-15. [Configuration](#configuration)
-16. [Testing](#testing)
-17. [Limitations](#limitations)
-18. [Privacy and security](#privacy-and-security)
-19. [Third-party acknowledgments](#third-party-acknowledgments)
-20. [License](#license)
+4. [State Intelligence Studies](#state-intelligence-studies)
+5. [How we use SubQ Savant](#how-we-use-subq-savant)
+6. [Why long context matters](#why-long-context-matters)
+7. [Geographic data architecture](#geographic-data-architecture)
+8. [How GeoAmCan supplies the evidence](#how-geoamcan-supplies-the-evidence)
+9. [How geographic context is assembled](#how-geographic-context-is-assembled)
+10. [How a question becomes an interactive map](#how-a-question-becomes-an-interactive-map)
+11. [Example research questions](#example-research-questions)
+12. [Real findings and case studies](#real-findings-and-case-studies)
+13. [Data sources and provenance](#data-sources-and-provenance)
+14. [Architecture](#architecture)
+15. [Installation](#installation)
+16. [Configuration](#configuration)
+17. [Testing](#testing)
+18. [Limitations](#limitations)
+19. [Privacy and security](#privacy-and-security)
+20. [Third-party acknowledgments](#third-party-acknowledgments)
+21. [License](#license)
 
 ---
 
@@ -66,6 +72,61 @@ Long context changes this. With a four-million-token window, the whole national 
 - **https://verybiggis.com/#studies**: every completed study, with screenshots. Clicking one opens the map and starts the replay from that study.
 
 Visitor questions join a public line. Savant runs one analysis at a time, with a two-minute pause between runs. Each visitor's chat is private, but the analysis itself, and the question being analysed, are shown to everyone.
+
+## State Intelligence Studies
+
+![State View for Idaho: the replay, the GeoAmCan evidence card, stand-out facts and the SubQ Savant window](docs/images/state-view.webp)
+
+State studies go deeper than a filtered national map. Each state gets eight studies, each combining several complementary datasets:
+
+| Study | Example datasets combined |
+|---|---|
+| Healthcare Access | HRSA AHRF workforce, HPSA and MUA/P designations, CMS care facilities, SAMHSA treatment facilities, HRSA health centers, CDC PLACES, ACS insurance |
+| Housing and Affordability | HUD Small Area FMRs, LIHTC properties, FHFA house prices, building permits, ACS housing tables |
+| Economic Opportunity | BEA income, BLS LAUS, SBA loans, IRS migration, Census Business Formation Statistics, County Business Patterns |
+| Environmental Resilience | USFS wildfire risk, FEMA declarations and risk, NOAA storm events, EPA Superfund and brownfields, CDC SVI |
+| Education and Workforce | NCES schools, Census SAIPE, BLS OEWS wages, LEHD LODES jobs |
+| Transportation and Energy | AFDC EV chargers, BTS NTAD layers, EIA utilities, FHWA traffic counts |
+| Food Security | USDA SRAM, USDA Census of Agriculture, CDC SVI |
+| Community Investment | NMTC eligibility, Opportunity Zones, Treasury CDFIs, Grants.gov opportunities |
+
+**How a state study runs**
+
+1. **GeoAmCan ingestion** (`state_evidence.py`, `state_dedicated.py`, `geoamcan_export.py`). Datasets are pulled per state through `POST /v1/export` (resumable NDJSON with checkpoints saved after durable writes, accepted only after the final `complete` event), state-scoped context exports, and each dataset's native endpoint where bulk export is not offered. Grants.gov is pulled nationally once per release. Native identifiers, release dates, units, geographic vintages and missing-value markers are kept; missing values are never treated as zero. Records from neighbouring states are filtered out, and personal fields (for example SBA borrower names and addresses, EPA staff contacts, private airstrip owners' phone numbers) are dropped on arrival. So far: **30,929,296 records** (31.9 GB) across 57 states and territories.
+2. **One package per study** (`state_context.py`). Every row of every dataset in the study, as text tables with a provenance header naming each source and release. If a package would not fit one request, its scope is narrowed in documented steps (coarser geography, latest period only, then dropping complementary datasets) and the study records exactly what was narrowed. Records are never silently truncated.
+3. **One request to SubQ Savant** (`state_runner.py`, `research.py`). The package goes to `subq-savant-1.4` in a single long-context request: no retrieval, sampling or intermediate summaries. Savant returns structured discoveries, each labelled *documented*, *correlation* or *hypothesis*, with the counties and tracts involved, supporting evidence, stand-out facts and chart data.
+4. **Validation before publishing.** Geographic identifiers are checked against the state's real counties and tracts; cited values are matched against the stored records; places outside the state, unverifiable discoveries and failing chart rows are removed, and the counts are published with the study.
+5. **Saved and replayed.** Completed studies load instantly from saved results. The map replays each study finding by finding, a narrator introduces it with one discovery SubQ made, and the state chat answers from that state's evidence.
+
+![The SubQ window for one Idaho study: measured tokens, the package, scheduling, validation](docs/images/state-subq-popup.webp)
+
+**Measured results (production database, 2026-12-18)**
+
+| Statistic | Value |
+|---|---|
+| Completed state studies | 128, across 30 states |
+| Input tokens read by Savant for state studies | 235,431,936 |
+| Largest single state request | 4,063,541 tokens (California healthcare, 32,017 records, 8 datasets) |
+| Median state request | 1,867,439 tokens |
+| State studies over 1M / 2M / 3M tokens | 94 / 56 / 17 |
+| Studies that sent their complete package | 65 (the rest were narrowed and say so) |
+| Evidence records analysed in state studies | 3,450,600 |
+| Median run time, request to validated answer | about 6 minutes |
+| National studies | 62, reading 203,934,450 tokens (largest 3,820,868) |
+
+These figures update as the run continues; the live numbers are on https://verybiggis.com/subq-runner.
+
+### Rate limits: how the run was scheduled
+
+All state studies go through a token-aware scheduler (`subq_limits.py`). A study is admitted only if it fits every limit at once: requests per minute, input, output and combined tokens per minute, concurrent requests, concurrent input tokens and the 4M context window. Visitor questions are served before background studies. Each limit is a setting, so it can match the organisation's real allocation.
+
+- **Retry-After is always honoured.** Every 429 is logged with its Retry-After and the request waits. Nothing is retried faster or routed around a limit. When a 429 states an exact limit, the runner adopts it for 15 minutes.
+- **Watchdog.** A study whose stream goes silent for 4 minutes, or runs past 20 minutes, is cancelled and re-queued (up to 3 attempts) without disturbing the others.
+- **Concurrency.** Up to **5 state studies** were in progress at once (some waiting on Retry-After), with **8.2M input tokens** scheduled together.
+- **What we learned about SubQ's limits.**
+  - On the Start tier, SubQ counted each request's output allowance (`max_tokens`) toward its 5M concurrent-input limit, so the scheduler now counts it too and caps the allowance at 100k (the largest answer used 84k).
+  - After moving to the Build tier on deadline day, the API enforced a **1,000,000-token concurrent-input limit** where the published Build limit is 10M. The final studies were therefore narrowed to fit under 1M; each one discloses this.
+  - 603 rate-limit responses were received during the run; all were honoured.
 
 ## How we use SubQ Savant
 
@@ -454,6 +515,10 @@ Every setting is documented in [.env.example](.env.example).
 
 Important settings:
 - `CONTEXT_TOKEN_BUDGET`: the package budget, in estimated tokens
+- `SUBQ_RPM`, `SUBQ_ITPM`, `SUBQ_OTPM`, `SUBQ_TPM`, `SUBQ_MAX_CONCURRENT`, `SUBQ_MAX_CONCURRENT_INPUT`, `SUBQ_CONTEXT_WINDOW`: the SubQ limits the scheduler respects (defaults: 250 RPM, 5M ITPM, 500k OTPM, 5.5M TPM, 10 concurrent, 5M concurrent input, 4M window)
+- `SUBQ_STATE_BUDGET`, `SUBQ_STATE_BUDGET_MAX`, `SUBQ_STATE_BUDGET_NOTE`: optional narrowing target for state packages under a smaller allocation, and the disclosure attached to narrowed studies
+- `SUBQ_STUDY_SILENT_S`, `SUBQ_STUDY_HARD_MIN`: the state-study watchdog
+- `ELEVENLABS_KEY`: optional, for the recorded study narration
 - `SUBQ_REASONING_EFFORT`: Savant's reasoning effort
 - `SUBQ_COOLDOWN_S`: the pause between analyses
 - `SUBQ_QUEUE_EXPIRE_H`: how long visitor questions wait before expiring (curated studies never expire)
@@ -476,7 +541,7 @@ They cover:
 - the GeoAmCan export lifecycle (manifest paging, checksum verification, idempotent resume, zip-slip rejection, error sanitising)
 - correlation statistics
 
-In our isolated run for this release, **38 tests passed** with outbound network access blocked.
+For this release, **all 53 tests passed** against a migrated database, with SubQ, OpenAI, ElevenLabs and GeoAmCan stubbed.
 
 ## Limitations
 
@@ -485,7 +550,9 @@ In our isolated run for this release, **38 tests passed** with outbound network 
 - **Straight-line distances.** Emergency-department distance is not drive time.
 - **Model output is checked, not proven.** Validation guarantees that every highlighted county exists and every layer is valid. It cannot verify every sentence. Numbers in findings should be checked against the package, which is why each result records exactly what was sent.
 - **Storm and grant data quirks.** Some NOAA storm losses are filed under forecast zones rather than counties, so they are undercounted in some coastal counties. Statewide federal grants are often recorded at the state capital.
-- **Cost and latency.** Each national analysis is a multi-million-token request that takes minutes. The public site therefore runs one analysis at a time.
+- **Cost and latency.** Each national analysis is a multi-million-token request that takes minutes. Visitor questions run one at a time; state studies run side by side within the scheduler's limits.
+- **Narrowed state studies.** Some state packages were too large for one request, or for the allocation available on deadline day, and were narrowed. Each narrowed study lists what was narrowed; a few of the largest (for example New York food security) are marked as needing a regional split and were not run.
+- **Not every state finished.** State studies that had not completed by the deadline are shown as pending or processing on the site, never as complete.
 - **Estimates vs measurements.** Live context sizes are estimated until SubQ reports usage. Measured counts can differ noticeably from estimates. For example, study #361 measured 886,541 tokens against an estimate of about 671,000.
 
 ## Privacy and security
@@ -495,6 +562,7 @@ In our isolated run for this release, **38 tests passed** with outbound network 
 - **IP addresses.** These are stored only as a salted hash, used for rate limits and to let a visitor refine their own waiting question. Public endpoints never expose these hashes (covered by tests).
 - **Credentials.** API keys are read from the server environment only. They are never sent to the browser, written to logs, or included in prompts. Error messages from GeoAmCan are sanitised before they are stored.
 - **GeoAmCan exports.** Downloads are checksum-verified and extracted with path-traversal protection.
+- **Personal data in source datasets.** Fields that identify individuals (borrower names and addresses, staff contacts, private owners' phone numbers) are removed during ingestion and never reach a package, a prompt or the site.
 - **This repository** contains no credentials, database contents, logs, uploaded files or server configuration. It was checked with automated secret scanners and manually before publication. Use `.env.example` as the template for your own configuration.
 
 ## Third-party acknowledgments
