@@ -11,9 +11,9 @@
 .st-hero h1{font-size:clamp(38px,5.6vw,72px);max-width:15ch}
 .st-hero h1 em{font-style:italic;color:var(--amber-300)}
 .st-lede{font-size:clamp(17px,1.6vw,21px);line-height:1.55;color:var(--ink-soft);max-width:62ch;margin:22px 0 0}
-.st-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:40px 0 0}
-.st-big div{border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:rgba(255,255,255,.02)}
-.st-big b{display:block;font:500 clamp(30px,3.4vw,44px)/1 var(--font-display);color:var(--ink)}
+.st-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:40px 0 0}
+.st-big div{min-width:0;container-type:inline-size;border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:rgba(255,255,255,.02)}
+.st-big b{display:block;font:500 clamp(26px,19cqi,44px)/1 var(--font-display);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
 .st-big span{display:block;margin-top:8px;font-size:13px;color:var(--ink-mute);line-height:1.35}
 .st-big small{display:block;margin-top:6px;font-size:12px;color:var(--amber-300)}
 .st-sec{padding:56px 0;border-top:1px solid var(--line)}
@@ -89,7 +89,7 @@ dialog.lb::backdrop{background:rgba(3,7,14,.85)}
     <p class="st-lede">Every State Intelligence Study is one request: a state's complete public evidence for one topic,
       every record from up to a dozen GeoAmCan datasets, read in a single pass of SubQ Savant's 4-million-token window.
       Then we ran them side by side, as many as SubQ's new limits allow, to test the context window and the rate
-      limits at the same time. Nothing here is estimated: every figure comes from SubQ's usage records and our own clock.</p>
+      limits at the same time. Nothing here is estimated: every figure comes from SubQ's usage records and our own clock. On deadline day SubQ's Build tier began enforcing a 1M concurrent-input limit (its docs say 10M), so the last studies were narrowed to about 300k tokens each; every narrowed study says so.</p>
     <p class="st-live" id="st-live" hidden><i></i><span></span></p>
     <div class="st-big" id="st-big"></div>
   </div>
@@ -222,9 +222,9 @@ dialog.lb::backdrop{background:rgba(3,7,14,.85)}
     el('st-big').innerHTML = [
       [done.length, 'studies completed', `${states.length} state${states.length === 1 ? '' : 's'}`],
       [fmtT(totalIn), 'input tokens processed', 'measured by SubQ'],
-      [`${pk.n}`, 'requests in flight at once', `limit ${L.concurrent}`],
-      [fmtT(pk.tokens), 'input tokens in flight at once', `limit ${fmtT(L.concurrent_input)}`],
-      [fmtT(biggest), 'largest single request', `${(biggest / L.window * 100).toFixed(0)}% of the ${fmtT(L.window)} window`],
+      [`${pk.n}`, 'studies running side by side', 'peak, incl. any waiting on Retry-After'],
+      [fmtT(pk.tokens), 'input tokens scheduled at once', 'admitted or waiting on SubQ capacity'],
+      [fmtT(biggest), 'largest single request', 'one pass, measured by SubQ'],
       [d.totals.r429, 'rate-limit answers (429)', d.totals.r429 ? 'each honored via Retry-After' : 'none so far'],
     ].map(([b, s, sm]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span><small>${esc(sm)}</small></div>`).join('');
 
