@@ -146,9 +146,10 @@ def _wait_for_room(est_in, reserved_out, log):
         time.sleep(15)
 
 
-def write_script(facts, log=print):
+def write_script(facts, log=print, note=None, words=(MIN_WORDS, MAX_WORDS)):
+    lo, hi = words
     msgs = [{"role": "system", "content": SYSTEM},
-            {"role": "user", "content": "FACTS:\n" + json.dumps(facts, indent=1, default=str)}]
+            {"role": "user", "content": "FACTS:\n" + json.dumps(facts, indent=1, default=str) + (f"\n\n{note}" if note else "")}]
     est = len(json.dumps(msgs)) // 3 + 200
     last = None
     for attempt in range(2):
@@ -167,11 +168,11 @@ def write_script(facts, log=print):
         ok, bad = _numbers_ok(script, facts)
         if ok and _SPELLED.search(script):
             ok, bad = False, _SPELLED.search(script).group(0) + " (write numbers as digits)"
-        if MIN_WORDS - 2 <= n <= MAX_WORDS + 2 and ok:
+        if lo - 2 <= n <= hi + 2 and ok:
             return script, usage, model
         last = f"{n} words" + (f", unsupported number {bad!r}" if not ok else "")
         msgs.append({"role": "assistant", "content": json.dumps(out)})
-        msgs.append({"role": "user", "content": f"Rewrite: {last}. Keep {MIN_WORDS}-{MAX_WORDS} words and use only numbers from FACTS."})
+        msgs.append({"role": "user", "content": f"Rewrite: {last}. Keep {lo}-{hi} words and use only numbers from FACTS."})
     raise SubQError(f"script rejected after retry ({last})")
 
 
@@ -210,8 +211,20 @@ def narrate(kind, ident, facts, *, force=False, log=print):
     mp3 = path_for(kind, ident)
     if mp3.exists() and not force:
         return "exists"
-    script, usage, model = write_script(facts, log)
-    n = speak(script, mp3)
+    # The recording itself must run 20-25 s; figures read slowly, so measure and rewrite if it misses.
+    note, bounds = None, (MIN_WORDS, MAX_WORDS)
+    for attempt in range(3):
+        script, usage, model = write_script(facts, log, note, bounds)
+        n = speak(script, mp3)
+        secs = mp3_seconds(n)
+        if 19.5 <= secs <= 25.5:
+            break
+        words = _words(script)
+        target = max(30, round(words * 22.5 / secs))
+        note = (f"A previous version of {words} words ran {secs:.1f} seconds aloud. Aim for about {target} words so it "
+                f"lands between 20 and 25 seconds.")
+        bounds = (target - 3, target + 3)
+        log(f"  {kind} {ident}: {secs:.1f}s, rewriting toward {target} words")
     vid, vname = voice()
     info = {"kind": kind, "id": str(ident), "script": script, "words": _words(script), "seconds": mp3_seconds(n),
             "voice": vname, "voice_id": vid, "script_model": model,
