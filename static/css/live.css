@@ -872,3 +872,4 @@
 .narrator.is-blocked .nr-state{color:var(--amber-300);font-weight:600}
 @keyframes nr-pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,176,69,.45)}50%{box-shadow:0 0 0 6px rgba(242,176,69,0)}}
 @media (prefers-reduced-motion:reduce){.narrator.is-blocked{animation:none}}
+.narrator.is-blocked .nr-label,.narrator.is-blocked .nr-bars{display:none}
