@@ -180,13 +180,14 @@ def state_detail(ab):
     now = []
     line = []
     for s in items:
-        if s["status"] == "processing":
+        pg = s.get("progress") or {}
+        if s["status"] == "processing" and pg.get("phase"):   # without progress it is still being packaged, not on SubQ yet
             r = reqs.get(s["job_id"])
-            now.append({"id": s["job_id"], "question": r.question if r else s["category"], "phase": s["progress"]["phase"],
-                        "reasoning_chunks": s["progress"].get("reasoning_chunks") or 0, "tokens": s["progress"].get("tokens") or 0,
-                        "est_tokens": s["progress"].get("est_tokens"), "elapsed": time.time() - (r.started_at.timestamp() if r and r.started_at else time.time()),
+            now.append({"id": s["job_id"], "question": r.question if r else s["category"], "phase": pg["phase"],
+                        "reasoning_chunks": pg.get("reasoning_chunks") or 0, "tokens": pg.get("tokens") or 0,
+                        "est_tokens": pg.get("est_tokens"), "elapsed": time.time() - (r.started_at.timestamp() if r and r.started_at else time.time()),
                         "sections": package["sections"], "scope": STATES[fips], "category": s["category"],
-                        "partial": (s["progress"] or {}).get("partial") or {}, "waiting": (s["progress"] or {}).get("waiting") or 0})
+                        "partial": pg.get("partial") or {}, "waiting": pg.get("waiting") or 0})
         elif s["status"] == "pending" and s["job_id"]:
             r = reqs.get(s["job_id"])
             line.append({"position": len(line) + 1, "question": r.question if r else s["category"],
