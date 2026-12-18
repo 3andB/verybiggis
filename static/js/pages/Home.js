@@ -150,7 +150,9 @@ function StateStudies({ lib }) {
   const [cat, setCat] = useState('all');
   const [st, setSt] = useState('all');
   const [more, setMore] = useState(false);
-  const all = lib?.studies || [];
+  const order = Object.fromEntries(STATE_STUDIES.map((m, i) => [m.id, i]));
+  const all = useMemo(() => (lib?.studies || []).slice().sort((a, b) =>
+    (STATES[a.state]?.[0] || '').localeCompare(STATES[b.state]?.[0] || '') || (order[a.category] ?? 9) - (order[b.category] ?? 9)), [lib]);   // A–Z by state, then topic
   const states = useMemo(() => [...new Set(all.map(x => x.state))].sort((a, b) => (STATES[a]?.[0] || '').localeCompare(STATES[b]?.[0] || '')), [lib]);
   const shown = all.filter(x => (cat === 'all' || x.category === cat) && (st === 'all' || x.state === st));
   const limit = more ? shown.length : 12;

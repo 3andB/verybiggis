@@ -521,12 +521,19 @@ def fit_package(fips, category):
         # then drop complementary datasets only if still needed. Far fewer rebuilds than the stepwise path.
         # Up to ALLOC_MAX (one request alone within SubQ's concurrent-input cap) keeps every dataset; only
         # packages over that drop complementary datasets.
+        # Aim for BUDGET (small enough for several studies side by side under the allocation); if even
+        # dropping every complementary dataset can't get there, keep the fullest version that fits ALLOC_MAX.
         cap = max(BUDGET, ALLOC_MAX)
         tight = {"coarse": True, "latest_only": True, "county_only": True}
         pkg = build_package(fips, category, **tight)
-        while pkg["est_tokens"] > cap and len(drop) < len(comp):
+        fallback = pkg if pkg["est_tokens"] <= cap else None
+        while pkg["est_tokens"] > BUDGET and len(drop) < len(comp):
             drop.append(comp[len(comp) - 1 - len(drop)])
             pkg = build_package(fips, category, drop=tuple(drop), **tight)
+            if fallback is None and pkg["est_tokens"] <= cap:
+                fallback = pkg
+        if pkg["est_tokens"] > BUDGET and fallback is not None:
+            pkg = fallback
         pkg["fits"] = pkg["est_tokens"] <= cap
         pkg["budget"] = cap
         if pkg["narrowed"] or drop:
