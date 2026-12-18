@@ -6,7 +6,7 @@
       "id": "liberty-fl",
       "title": "A county with no primary-care physicians still has a working clinic",
       "scope": "12", "study": "healthcare", "fips": ["12077"], "kind": "documented",
-      "finding": "Liberty County, Florida (7,704 residents) has 0 primary-care physicians and no general hospital, yet HRSA lists PanCare-Liberty in Bristol as an active, permanent FQHC site. The nearest hospital in CMS's list is Calhoun-Liberty Hospital, in the next county.",
+      "finding": "Liberty County, Florida (7,704 residents) has 0 primary-care physicians and no general hospital, yet HRSA lists PanCare-Liberty in Bristol as an active, permanent FQHC site. Calhoun-Liberty Hospital, which carries its name, is in neighbouring Blountstown, Calhoun County.",
       "why": "Physician headcounts alone would mark Liberty as having no care. The health center is its safety net, so anything that weakens that one site matters much more here than the headcount suggests.",
       "checks": [
         {"claim": "0 primary-care physicians", "dataset": "hrsa-ahrf", "record": "county 12077", "field": "phys_nf_prim_care_pc_exc_rsdt_23", "value": "0", "release": "AHRF 2024-2025",
@@ -36,9 +36,9 @@
     },
     {
       "id": "cameron-la",
-      "title": "The highest disaster loss per resident is in a parish rated low on vulnerability",
+      "title": "Louisiana's highest disaster loss per resident is in a parish rated low on vulnerability",
       "scope": "22", "study": "resilience", "fips": ["22023"], "kind": "documented",
-      "finding": "FEMA models $10,565,200 in expected annual natural-hazard losses for Cameron Parish, Louisiana: about $1,940 for each of its 5,447 residents. Yet the parish's social vulnerability score is only 0.30, and its population fell 16.1% from 2020 to 2025.",
+      "finding": "FEMA models $10,565,200 in expected annual natural-hazard losses for Cameron Parish, Louisiana: about $1,940 for each of its 5,447 residents, the highest per resident of any parish. Yet the parish's social vulnerability score is only 0.30, and its population fell 16.1% from 2020 to 2025.",
       "why": "Vulnerability indexes that rank by income and demographics can rate a place as resilient while it is shrinking under repeated losses. Recovery funding that keys on vulnerability scores alone would miss it.",
       "checks": [
         {"claim": "$10,565,200 expected annual loss", "dataset": "fema (National Risk Index)", "record": "county 22023", "field": "EAL_VALT", "value": "1.05652e+07", "release": "December 2025 v1.20.0",
@@ -51,7 +51,7 @@
       "id": "kusilvak-ak",
       "title": "Fourteen village clinics and no doctor or hospital bed",
       "scope": "02", "study": "healthcare", "fips": ["02158"], "kind": "documented",
-      "finding": "Kusilvak Census Area, Alaska, records 0 primary-care physicians and 0 hospital beds, but HRSA lists 14 active health-center sites across 11 villages, from Hooper Bay to Russian Mission. Its 2024 unemployment rate was 16.2%. The nearest hospital in CMS's list is in Bethel, outside the census area.",
+      "finding": "Kusilvak Census Area, Alaska, records 0 primary-care physicians and 0 hospital beds, but HRSA lists 14 active health-center sites across 11 villages, from Hooper Bay to Russian Mission. Its 2024 unemployment rate was 16.2%. The regional hospital in CMS's list is in Bethel, outside the census area.",
       "why": "In much of rural Alaska, health centers are the whole care system. Workforce counts based on physicians miss how care is actually delivered there, and how fragile it is.",
       "checks": [
         {"claim": "0 primary-care physicians, 0 hospital beds", "dataset": "hrsa-ahrf", "record": "county 02158", "field": "phys_nf_prim_care_pc_exc_rsdt_23; stgh_hosp_beds_23", "value": "0; 0", "release": "AHRF 2024-2025",
