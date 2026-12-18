@@ -119,13 +119,19 @@ def _out_counts():
     return 1 if os.environ.get("SUBQ_OUTPUT_COUNTS_CONCURRENT", "0") == "1" else 0
 
 
-def admit(est_in, now, run_heartbeat, reserved_out=None):
-    """(ok, reason). est_in: the request's input tokens (estimate); reserved_out: its output cap."""
+def admit(est_in, now, run_heartbeat, reserved_out=None, solo=False):
+    """(ok, reason). est_in: the request's input tokens (estimate); reserved_out: its output cap.
+    solo: a request larger than our recorded concurrent-input allocation, sent only when nothing else is in
+    flight; SubQ itself decides whether it fits (a refusal that says retrying cannot succeed is not retried)."""
     lim = limits()
     out = reserved_out or lim["max_output"]
     if est_in + out > lim["window"]:
         return False, f"request needs {est_in + out:,} tokens; context window is {lim['window']:,}"
     u = usage(now, run_heartbeat)
+    if solo:
+        if u["inflight_n"]:
+            return False, "waiting for every other request to finish (runs alone)"
+        lim = dict(lim, concurrent_input=max(lim["concurrent_input"], est_in + out * _out_counts()))
     checks = [
         (u["inflight_n"] + 1 <= lim["concurrent"], "concurrent requests"),
         (u["inflight_in"] + est_in + out * _out_counts() <= lim["concurrent_input"], "concurrent input tokens"),

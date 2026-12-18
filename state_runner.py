@@ -111,7 +111,9 @@ def ready_categories(fips):
     return out
 
 
-def queue(states, categories=None, echo=print, refresh=False, ready=False):
+def queue(states, categories=None, echo=print, refresh=False, ready=False, solo=False):
+    """solo: only studies too large for the allocation; queued last (priority -1) with their full-window
+    package, sent one at a time when nothing else is in flight (research._claim)."""
     """Build and save packages, then queue one Savant request per study. Completed studies are skipped.
     ready=True: only studies whose datasets are all complete (rolling queue while ingestion continues)."""
     from research import STATE_FULL
@@ -126,6 +128,8 @@ def queue(states, categories=None, echo=print, refresh=False, ready=False):
             cats = [c for c in cats if c in ok]
         for cat in cats:
             row = StateStudy.query.filter_by(state=fips, category=cat, part="").first()
+            if solo and not (row and row.status == "unavailable" and "regional split" in (row.error or "")):
+                continue
             if row and row.status in ("completed", "processing") and not refresh:
                 echo(f"{usps} {cat:11s} {row.status}, skipped")
                 continue
@@ -158,10 +162,10 @@ def queue(states, categories=None, echo=print, refresh=False, ready=False):
             q = f"{STATE_FULL.get(usps, usps)} · {name}: {question}"
             ip = "curator-state-" + hashlib.sha256(f"{fips}:{cat}".encode()).hexdigest()[:30]
             rr = ResearchRequest(ip_hash=ip, question=q, cache_key=hashlib.sha256(f"{fips}:{cat}:{time.time()}".encode()).hexdigest(),
-                                 snapshot_id=snap.id if snap else None, status="queued", priority=0,
+                                 snapshot_id=snap.id if snap else None, status="queued", priority=-1 if solo else 0,
                                  heartbeat_at=utcnow(),
                                  job={"kind": KIND, "state": fips, "category": cat, "question": q,
-                                      "est_tokens": pkg["est_tokens"], "scope": {"label": f"{usps} {name}"}})
+                                      "est_tokens": pkg["est_tokens"], "scope": {"label": f"{usps} {name}"}, **({"solo": True} if solo else {})})
             db.session.add(rr)
             db.session.flush()
             row = row or StateStudy(state=fips, category=cat, part="")

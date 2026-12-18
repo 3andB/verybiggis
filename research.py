@@ -574,7 +574,7 @@ def _claim(only="national"):
             nxt = next((r for r in q.limit(200) if not is_state(r)), None)
         if nxt:
             est = _job_est_tokens(nxt)
-            ok, why = subq_limits.admit(est, now, RUN_HEARTBEAT)
+            ok, why = subq_limits.admit(est, now, RUN_HEARTBEAT, solo=bool((nxt.job or {}).get("solo")))
             if not ok and only == "state_study" and nxt.created_at > now - BACKFILL_FOR:
                 # Backfill: a smaller queued study that fits the remaining budget may go first, but only while
                 # the head of the line has waited less than BACKFILL_FOR (big studies are never starved).
@@ -602,6 +602,8 @@ def _claim(only="national"):
 def _job_est_tokens(row):
     """Input-token estimate for admission: the job's own (state studies), else the last measured national run."""
     est = (row.job or {}).get("est_tokens")
+    if est and (row.job or {}).get("solo"):
+        return int(est)          # full-window package; already sized with a 5% safety margin
     if est and (row.job or {}).get("kind") == "state_study":
         return int(est * _state_calibration())
     if est:
