@@ -866,3 +866,9 @@
 .narrator.is-compact{justify-content:center;padding:8px;gap:0}.narrator.is-compact .nr-track{display:none}
 @keyframes nr-bar{0%,100%{height:25%}50%{height:100%}}
 @media (prefers-reduced-motion:reduce){.nr-bars i{animation:none;height:60%}}
+
+/* Narrator waiting for the browser's first touch: a gentle pulse and "Tap to hear". */
+.narrator.is-blocked{border-color:var(--amber-300);animation:nr-pulse 1.6s ease-in-out infinite}
+.narrator.is-blocked .nr-state{color:var(--amber-300);font-weight:600}
+@keyframes nr-pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,176,69,.45)}50%{box-shadow:0 0 0 6px rgba(242,176,69,0)}}
+@media (prefers-reduced-motion:reduce){.narrator.is-blocked{animation:none}}

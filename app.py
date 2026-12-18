@@ -162,7 +162,8 @@ def narration_audio(name):
 @click.option("--limit", type=int, default=0, help="Stop after this many new narrations.")
 @click.option("--only", default="", help="Comma-separated ids (national) or FIPS-category (state).")
 @click.option("--force", is_flag=True, help="Rewrite and re-record existing narrations.")
-def narrate_cmd(national, states, limit, only, force):
+@click.option("--revoice", is_flag=True, help="Re-record existing narrations in speakable form (no new scripts).")
+def narrate_cmd(national, states, limit, only, force, revoice):
     """Write (SubQ) and record (ElevenLabs) the 20-25 s voice-over for each study; stored in data/narration."""
     import narration
     from health_context import STATES as USPS
@@ -184,6 +185,16 @@ def narrate_cmd(national, states, limit, only, force):
     for kind, ident, facts in jobs:
         if limit and done >= limit:
             break
+        if revoice:
+            try:
+                m = narration.revoice(kind, ident)
+            except Exception as exc:  # noqa: BLE001
+                click.echo(f"{kind} {ident}: REVOICE FAILED {str(exc)[:200]}")
+                continue
+            if m and m != "same":
+                done += 1
+                click.echo(f"{kind} {ident}: revoiced {m['seconds']}s — {m['spoken'][:90]}…")
+            continue
         try:
             info = narration.narrate(kind, ident, facts(), force=force)
         except Exception as exc:  # noqa: BLE001 — one failure must not stop the rest

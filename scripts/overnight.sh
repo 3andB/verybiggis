@@ -39,7 +39,7 @@ while true; do
       $FLASK ingest --queues export,dedicated --export-workers 2 --dedicated-workers 4
   fi
   ensure vbg-narrate -E RESEARCH_DISPATCHER=0 -- /bin/bash -c \
-    "while true; do $FLASK narrate --national; $FLASK narrate --states; sleep 600; done"
+    "while true; do $FLASK narrate --national --states --revoice; $FLASK narrate --national; $FLASK narrate --states; sleep 600; done"
 
   now=$(date +%s)
   if [ $((now - last_summary)) -ge 3600 ]; then

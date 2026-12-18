@@ -21,7 +21,7 @@ from subq_client import SubQError, chat_json
 ROOT = Path(__file__).resolve().parent / "data" / "narration"
 TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128"
 DEFAULT_VOICE = ("21m00Tcm4TlvDq8ikWAM", "Rachel")   # ElevenLabs stock voice: calm, professional American female
-MIN_WORDS, MAX_WORDS = 42, 49   # 20-25 seconds: this voice reads ~2.1 words a second
+MIN_WORDS, MAX_WORDS = 40, 52   # 20-25 seconds: this voice reads ~2.1 words a second
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["script"],
           "properties": {"script": {"type": "string"}}}
@@ -36,7 +36,9 @@ SYSTEM = (
     "summary', 'whole collection at once', 'remarkably'. Rules: use only numbers and places given in FACTS, written "
     "as digits (3.8 million tokens for 3,820,844; 32 percent); never spell numbers out as words; never invent "
     "figures or causes; a correlation is a correlation, not a cause; no greetings, lists, stage directions, emojis "
-    "or quotation marks; plain American English suitable for text-to-speech."
+    "or quotation marks; plain American English suitable for text-to-speech. Always write full state names "
+    "(Kings County, New York), never postal codes such as NY or TX. Prefer rounded figures a listener can take in "
+    "(3.4 million, about 6,100, 116 percent) over long exact numbers."
 )
 
 
@@ -117,6 +119,82 @@ def state_facts(s, state_name):
     }
 
 
+# ---------- speech ----------
+
+_AMBIG = {"IN", "OR", "ME", "OK", "HI", "ID", "AL", "MA", "PA", "CO", "DE", "LA", "MO", "MD", "VA", "WA", "GA", "SC", "NE", "MT", "UT"}
+_NUM = re.compile(r"(?<![\w.])(\$)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(million|billion|thousand)\b)?(\s*%)?")
+_HEDGE = re.compile(r"(about|around|nearly|roughly|almost|over|more than|less than|under|some|approximately)\s*$", re.I)
+
+
+def _state_names():
+    from research import STATE_FULL
+    return STATE_FULL
+
+
+def _say(v, money):
+    """A rounded, speakable form of v and whether rounding changed it."""
+    cur = "$" if money else ""
+    if v >= 1e9:
+        r = round(v / 1e9, 1); t = f"{cur}{r:g} billion"; return t, abs(r * 1e9 - v) > 1e-6 * v
+    if v >= 1e6:
+        r = round(v / 1e6, 1); t = f"{cur}{r:g} million"; return t, abs(r * 1e6 - v) > 1e-6 * v
+    if v >= 1000:
+        mag = 10 ** (len(str(int(v))) - 2)
+        r = int(round(v / mag) * mag)
+        return f"{cur}{r:,}", r != v
+    if v >= 10 and v != int(v):
+        return f"{cur}{round(v):g}", True
+    return f"{cur}{v:g}" if v != int(v) else f"{cur}{int(v)}", False
+
+
+def speakable(text):
+    """What the voice reads: large numbers rounded ('3,413,405' -> '3.4 million', '6,096' -> 'about 6,100'),
+    decimals above 10 to whole numbers, years untouched, and state postal codes as full names."""
+    names = _state_names()
+    out, pos = [], 0
+    for m in _NUM.finditer(text):
+        money, whole, dec, unit, pct = m.group(1), m.group(2), m.group(3) or "", m.group(4), m.group(5)
+        raw = whole.replace(",", "")
+        if not unit and not dec and not money and "," not in whole and len(raw) == 4 and 1900 <= int(raw) <= 2099:
+            continue   # a year
+        v = float(raw + dec) * {"million": 1e6, "billion": 1e9, "thousand": 1e3}.get((unit or "").lower(), 1)
+        said, changed = _say(v, bool(money))
+        if not unit and v < 1000 and not changed and not pct:
+            continue
+        before = text[pos:m.start()]
+        if changed and v >= 1000 and not _HEDGE.search(before) and not unit:
+            said = "about " + said
+        out.append(before + said + (" percent" if pct else ""))
+        pos = m.end()
+    text = "".join(out) + text[pos:]
+
+    def state(m):
+        code = m.group(2)
+        if code not in names or (not m.group(1) and code in _AMBIG):
+            return m.group(0)
+        return (m.group(1) or "") + names[code]
+    text = re.sub(r"(,\s*)?\b([A-Z]{2})\b(?![\w-])", state, text)
+    return re.sub(r"\babout about\b", "about", re.sub(r"\s+", " ", text)).strip()
+
+
+def template_script(facts):
+    """Deterministic fallback when SubQ's script fails the checks: built only from the facts."""
+    scope = facts.get("scope") or "this map"
+    place = scope.replace("the state of ", "").replace("the whole United States", "the United States")
+    title = (facts.get("title") or facts.get("question") or "this study").rstrip(".")
+    tok = facts.get("measured_input_tokens")
+    f = facts.get("FEATURED_DISCOVERY") or {}
+    fact = (f.get("fact") or f.get("title") or "").strip()
+    first = re.split(r"(?<=[.!?])\s+", fact)[0] if fact else ""
+    words = first.split()
+    if len(words) > 26:
+        first = " ".join(words[:26]).rstrip(",;:") + "."
+    tok_s = f"{tok / 1e6:.1f} million tokens" if tok and tok >= 1e6 else f"{tok:,} tokens" if tok else "the complete evidence"
+    s1 = f"On this map: {title}." if place.lower() in title.lower() else f"On this map of {place}: {title}."
+    s2 = f" SubQ Savant read {tok_s} of {place} evidence in one request" + (f", and found this: {first}" if first else ".")
+    return (s1 + s2).replace("..", ".")
+
+
 # ---------- checks ----------
 
 _WORDNUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -186,7 +264,9 @@ def write_script(facts, log=print, note=None, words=(MIN_WORDS, MAX_WORDS)):
         last = f"{n} words" + (f", unsupported number {bad!r}" if not ok else "")
         msgs.append({"role": "assistant", "content": json.dumps(out)})
         msgs.append({"role": "user", "content": f"Rewrite: {last}. Keep {lo}-{hi} words and use only numbers from FACTS."})
-    raise SubQError(f"script rejected after retry ({last})")
+    log(f"  script rejected after retry ({last}); using the facts-only template")
+    return template_script(facts), None, "template"
+
 
 
 # ---------- ElevenLabs (voice) ----------
@@ -234,7 +314,7 @@ def narrate(kind, ident, facts, *, force=False, log=print):
             if best:
                 break
             raise
-        n = speak(script, mp3.with_suffix(f".take{attempt}.mp3"))
+        n = speak(speakable(script), mp3.with_suffix(f".take{attempt}.mp3"))
         secs = mp3_seconds(n)
         if not best or abs(secs - 22.5) < best[0]:
             best = (abs(secs - 22.5), script, usage, model, n, attempt)
@@ -251,7 +331,7 @@ def narrate(kind, ident, facts, *, force=False, log=print):
     for t in range(3):
         mp3.with_suffix(f".take{t}.mp3").unlink(missing_ok=True)
     vid, vname = voice()
-    info = {"kind": kind, "id": str(ident), "script": script, "words": _words(script), "seconds": mp3_seconds(n),
+    info = {"kind": kind, "id": str(ident), "script": script, "spoken": speakable(script), "words": _words(script), "seconds": mp3_seconds(n),
             "voice": vname, "voice_id": vid, "script_model": model,
             "script_usage": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens")} if usage else None,
             "title": facts.get("title"), "created": datetime.now(timezone.utc).isoformat()}
@@ -259,3 +339,21 @@ def narrate(kind, ident, facts, *, force=False, log=print):
     tmp.write_text(json.dumps(info, indent=1))
     os.replace(tmp, mp3.with_suffix(".json"))
     return info
+
+
+def revoice(kind, ident, log=print):
+    """Re-record an existing voice-over from its stored script, read in speakable form (no new SubQ call)."""
+    m = meta(kind, ident)
+    if not m:
+        return None
+    spoken = speakable(m["script"])
+    if m.get("spoken") == spoken:
+        return "same"
+    mp3 = path_for(kind, ident)
+    n = speak(spoken, mp3.with_suffix(".revoice.mp3"))
+    os.replace(mp3.with_suffix(".revoice.mp3"), mp3)
+    m.update(spoken=spoken, seconds=mp3_seconds(n), revoiced=datetime.now(timezone.utc).isoformat())
+    tmp = mp3.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(m, indent=1))
+    os.replace(tmp, mp3.with_suffix(".json"))
+    return m

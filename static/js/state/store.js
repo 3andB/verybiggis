@@ -35,6 +35,7 @@ export const app = createStore({
   stateSensed: null, stateStudyOpen: null,
   narrator: (() => { try { return localStorage.getItem('vbg.narrator') !== '0'; } catch { return true; } })(),   // voice-overs on unless the visitor turned them off
   narrating: false,   // a voice-over is playing right now
+  narratorBlocked: false,   // the browser is holding sound until the visitor's first touch
   stateResp: null,   // the State View study last shown on the map (replay, fact or study row)       // {fips, how}: what it found (shown briefly)
   selected: null,          // fips of selected community
   compareWith: null,       // fips of comparison community
