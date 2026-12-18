@@ -34,6 +34,7 @@ BUDGET = int((WINDOW - OUT_RESERVE - INSTR_RESERVE) * 0.95)
 # the narrowing it forces is recorded in each package and shown with the study.
 ALLOC_BUDGET = int(os.environ.get("SUBQ_STATE_BUDGET") or 0)
 ALLOC_NOTE = os.environ.get("SUBQ_STATE_BUDGET_NOTE") or ""
+ALLOC_MAX = int(os.environ.get("SUBQ_STATE_BUDGET_MAX") or 0)
 if ALLOC_BUDGET:
     BUDGET = min(BUDGET, ALLOC_BUDGET)
 
@@ -518,13 +519,16 @@ def fit_package(fips, category):
     if ALLOC_BUDGET and pkg["est_tokens"] > BUDGET:
         # Allocation mode (deadline): one build at the tightest geography/time scope, keeping every dataset;
         # then drop complementary datasets only if still needed. Far fewer rebuilds than the stepwise path.
+        # Up to ALLOC_MAX (one request alone within SubQ's concurrent-input cap) keeps every dataset; only
+        # packages over that drop complementary datasets.
+        cap = max(BUDGET, ALLOC_MAX)
         tight = {"coarse": True, "latest_only": True, "county_only": True}
         pkg = build_package(fips, category, **tight)
-        while pkg["est_tokens"] > BUDGET and len(drop) < len(comp):
+        while pkg["est_tokens"] > cap and len(drop) < len(comp):
             drop.append(comp[len(comp) - 1 - len(drop)])
             pkg = build_package(fips, category, drop=tuple(drop), **tight)
-        pkg["fits"] = pkg["est_tokens"] <= BUDGET
-        pkg["budget"] = BUDGET
+        pkg["fits"] = pkg["est_tokens"] <= cap
+        pkg["budget"] = cap
         if pkg["narrowed"] or drop:
             pkg["narrowed"] = [f"scope narrowed to {ALLOC_BUDGET:,} tokens: {ALLOC_NOTE}"] + pkg["narrowed"]
         return pkg
