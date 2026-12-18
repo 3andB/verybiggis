@@ -443,7 +443,10 @@ export function startStateStudies(fips, delay = 0) {
     const d = app.get().stateDetail;
     if (!d || d.fips !== fips) { if (Date.now() - t0 < 6000) setTimeout(go, 300); else startStateShow(fips); return; }
     const list = stateStudyList(fips);
-    if (list.length) playStateStudy(fips, list[0].id); else startStateShow(fips);
+    const want = app.get().pendingStateStudy;   // a deep link to one study (#explore-state-fl-healthcare)
+    const pick = (want && list.find(x => x.category === want)) || list[0];
+    if (want) app.set({ pendingStateStudy: null });
+    if (pick) playStateStudy(fips, pick.id); else startStateShow(fips);
   };
   setTimeout(go, delay);
 }

@@ -315,3 +315,15 @@
 .h-story-link:hover{border-color:var(--amber-300)}
 .h-story-link b{color:var(--amber-300);font-weight:600}
 .h-story-new{font:700 10.5px/1 var(--font-ui);letter-spacing:.14em;text-transform:uppercase;color:#08111f;background:var(--amber-300);padding:4px 7px;border-radius:6px}
+
+/* Study library: National | State */
+.h-lib-switch{display:inline-grid;grid-template-columns:1fr 1fr;margin-top:18px;min-width:280px}
+.h-lib-switch small{margin-left:6px;opacity:.7;font-weight:500}
+.h-filter-states{gap:6px;margin-top:-14px}
+.h-chip.is-sm{min-height:30px;padding:0 10px;font-size:12.5px}
+.h-tag.is-state{background:rgba(242,176,69,.14);color:var(--amber-300)}
+.h-tag.is-ok{background:rgba(95,220,211,.12);color:var(--teal-300)}
+.h-tag.is-warn{background:rgba(242,176,69,.10);color:var(--amber-300)}
+.h-study.is-state .h-study-q{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.h-study-wait span{display:grid;place-items:center;height:100%;font:600 40px var(--font-display);color:var(--ink-mute)}
+.h-src-sub{margin-top:26px}

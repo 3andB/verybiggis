@@ -74,4 +74,11 @@ def main(states):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:] or ["ID"]))
+    rc = main(sys.argv[1:] or ["ID"])
+    try:   # homepage / How it works thumbnails
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import make_thumbs
+        make_thumbs.make(sys.argv[1:] or ["ID"])
+    except Exception as exc:  # noqa: BLE001
+        print("thumbnails:", exc)
+    sys.exit(rc)

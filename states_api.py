@@ -3,6 +3,7 @@
 The payload for one state mirrors the national /api/public/status shape (package, now, line, latest, facts),
 so the same map windows (context numbers, next questions, stand-out facts, SubQ analysis) show the state.
 """
+import os
 import time
 
 from flask import Blueprint, abort, jsonify
@@ -122,6 +123,39 @@ def states_index():
             key = status if status in ("completed", "processing", "pending", "unavailable") else "pending"
             out[st][key] += n
     return jsonify({"states": out})
+
+
+_lib_cache = {"t": 0.0, "v": None}
+
+
+@bp.get("/studies")
+def state_library():
+    """Every completed state study, for the homepage library (measured run figures, thumbnail)."""
+    if time.time() - _lib_cache["t"] < 60 and _lib_cache["v"] is not None:
+        return jsonify(_lib_cache["v"])
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "img", "runs")
+    out = []
+    for s in StateStudy.query.filter(StateStudy.status == "completed", StateStudy.result.isnot(None)) \
+            .order_by(StateStudy.finished_at.desc()).all():
+        usps = STATES.get(s.state, s.state)
+        res, run, pkg = s.result or {}, s.run or {}, s.package or {}
+        n = CATEGORIES.index(s.category) + 1 if s.category in CATEGORIES else 0
+        name = f"{n:02d}-{s.category}"
+        thumb = f"/static/img/runs/{usps}/thumb/{name}.webp"
+        full = f"/static/img/runs/{usps}/{name}.png"
+        out.append({"state": s.state, "usps": usps, "category": s.category, "title": res.get("title"),
+                    "question": res.get("question"), "summary": (res.get("summary") or "")[:280],
+                    "prompt_tokens": run.get("prompt_tokens") or run.get("input_tokens"),
+                    "duration_s": run.get("duration_s"), "records": pkg.get("records") or run.get("records"),
+                    "datasets": len(pkg.get("datasets") or []) or run.get("datasets"),
+                    "standouts": len(res.get("standouts") or []), "complete_package": run.get("complete_package", not pkg.get("narrowed")),
+                    "thumb": thumb if os.path.exists(os.path.join(root, usps, "thumb", name + ".webp")) else
+                             (full if os.path.exists(os.path.join(root, usps, name + ".png")) else None),
+                    "finished": s.finished_at and s.finished_at.isoformat()})
+    v = {"studies": out, "states": len({x["state"] for x in out}),
+         "tokens": sum(x["prompt_tokens"] or 0 for x in out)}
+    _lib_cache.update(t=time.time(), v=v)
+    return jsonify(v)
 
 
 @bp.get("/<ab>")

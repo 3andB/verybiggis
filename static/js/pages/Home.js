@@ -13,6 +13,8 @@ import { topicById } from '../data/topics.js';
 import { api } from '../services/http.js';
 import { loadAllResults, tok, mins, shotUrl, playLink } from '../services/results.js';
 import { fmt } from '../lib/util.js';
+import { STATES } from '../data/geography.js';
+import { STATE_STUDIES } from '../data/stateStudies.js';
 
 export const SUGGESTIONS = [
   'Where does America need more healthcare?',
@@ -35,6 +37,13 @@ const DEEP = [
   { id: 285, kicker: 'What if', text: 'Removes every small hospital in a shortage county, then counts who loses their only emergency department: a counterfactual over every hospital in America.' },
   { id: 286, kicker: 'Positive deviants', text: 'Compares all 3,144 counties with their look-alikes to find the places beating the odds, then asks what they share across four topics.' },
 ];
+// The 39 GeoAmCan datasets behind the state studies (catalog ids).
+const STATE_DATASETS = ['HRSA AHRF', 'HRSA HPSA', 'HRSA MUA/P', 'CMS care facilities', 'SAMHSA treatment facilities', 'HRSA health centers',
+  'CDC PLACES', 'ACS insurance', 'HUD Small Area FMR', 'HUD LIHTC', 'FHFA house prices', 'Building permits', 'ACS detailed tables',
+  'BEA regional accounts', 'BLS LAUS', 'SBA loans (FOIA)', 'IRS migration', 'Census business formation', 'County Business Patterns',
+  'USFS wildfire risk', 'FEMA disasters', 'NOAA storm events', 'EPA Superfund', 'EPA brownfields', 'NCES schools', 'Census SAIPE',
+  'BLS OEWS wages', 'LEHD LODES jobs', 'AFDC EV stations', 'BTS NTAD', 'EIA utilities', 'FHWA traffic counts', 'USDA SRAM',
+  'USDA Census of Agriculture', 'CDC SVI', 'NMTC eligibility', 'Opportunity Zones', 'Treasury CDFIs', 'Grants.gov opportunities'];
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const play = id => { app.set({ pendingPlay: id, story: null }); go('explore'); };
 
@@ -115,7 +124,55 @@ function StudyCard({ item, geo, size }) {
   </a>`;
 }
 
-function Studies({ items, geo }) {
+// State studies: one card per completed state study, with its real run screenshot. Opens State View on it.
+function StateCard({ x }) {
+  const name = STATES[x.state]?.[0] || x.usps;
+  const cat = STATE_STUDIES.find(m => m.id === x.category);
+  const href = `#explore-state-${x.usps.toLowerCase()}-${x.category}`;
+  return html`<a class="h-study is-state" href=${href} aria-label=${`Play ${name} · ${cat?.name || x.category} on the live map`}>
+    <div class="h-study-img">
+      ${x.thumb ? html`<img src=${x.thumb} alt="" loading="lazy" decoding="async" />` : html`<div class="h-study-wait"><span>${x.usps}</span></div>`}
+      <span class="h-study-play"><${Icon} name="play" size=${18} /> Play on the map</span>
+    </div>
+    <div class="h-study-body">
+      <div class="h-tags"><span class="h-tag is-state">${name}</span><span class=${`h-tag t-${cat?.topic || 'explore'}`}>${cat?.short || x.category}</span>
+        <span class=${`h-tag ${x.complete_package ? 'is-ok' : 'is-warn'}`}>${x.complete_package ? 'Complete package' : 'Narrowed (disclosed)'}</span></div>
+      <h3>${x.title || `${name}: ${cat?.name}`}</h3>
+      ${x.summary && html`<p class="h-study-q">${x.summary}</p>`}
+      ${x.prompt_tokens > 0 && html`<div class="h-study-size" title=${`${fmt.int(x.prompt_tokens)} tokens of SubQ Savant's 4M window`}>
+        <i style=${`width:${Math.max(1.5, Math.min(100, x.prompt_tokens / 4e4))}%`}></i></div>`}
+      <p class="h-study-meta"><span class="h-study-tok">${tok(x.prompt_tokens)} tokens read</span>${x.duration_s ? html`<span>${mins(x.duration_s)}</span>` : ''}<span>${fmt.int(x.records || 0)} records · ${x.datasets || 0} datasets</span><span>${x.standouts} stand-out facts</span></p>
+    </div>
+  </a>`;
+}
+
+function StateStudies({ lib }) {
+  const [cat, setCat] = useState('all');
+  const [st, setSt] = useState('all');
+  const [more, setMore] = useState(false);
+  const all = lib?.studies || [];
+  const states = useMemo(() => [...new Set(all.map(x => x.state))].sort((a, b) => (STATES[a]?.[0] || '').localeCompare(STATES[b]?.[0] || '')), [lib]);
+  const shown = all.filter(x => (cat === 'all' || x.category === cat) && (st === 'all' || x.state === st));
+  const limit = more ? shown.length : 12;
+  return html`<div>
+    <div class="h-filter" role="group" aria-label="Filter state studies by topic">
+      ${['all', ...STATE_STUDIES.map(m => m.id)].map(c => html`<button class=${`h-chip ${cat === c ? 'is-on' : ''}`} aria-pressed=${cat === c} onClick=${() => { setCat(c); setMore(false); }}>${c === 'all' ? 'All topics' : STATE_STUDIES.find(m => m.id === c).short}</button>`)}
+    </div>
+    <div class="h-filter h-filter-states" role="group" aria-label="Filter state studies by state">
+      <button class=${`h-chip is-sm ${st === 'all' ? 'is-on' : ''}`} aria-pressed=${st === 'all'} onClick=${() => { setSt('all'); setMore(false); }}>All ${states.length} states</button>
+      ${states.map(f => html`<button class=${`h-chip is-sm ${st === f ? 'is-on' : ''}`} aria-pressed=${st === f} title=${STATES[f]?.[0]} onClick=${() => { setSt(f); setMore(false); }}>${STATES[f]?.[1]}</button>`)}
+    </div>
+    ${!lib ? html`<div class="h-grid">${[0, 1, 2].map(() => html`<div class="h-study is-skel"><div class="h-study-img"></div><div class="h-study-body"><h3> </h3></div></div>`)}</div>`
+      : html`<div class="h-grid">${shown.slice(0, limit).map(x => html`<${StateCard} key=${x.state + x.category} x=${x} />`)}</div>`}
+    <div class="h-row-actions">
+      ${shown.length > limit && html`<button class="btn btn-ghost" onClick=${() => setMore(true)}>Show all ${shown.length} state studies</button>`}
+      <a class="text-link" href="/subq-runner">How the state run tested SubQ’s context window and rate limits <${Icon} name="arrowR" size=${16} /></a>
+    </div>
+  </div>`;
+}
+
+function Studies({ items, geo, lib }) {
+  const [scope, setScope] = useState('national');
   const [topic, setTopic] = useState('all');
   const [more, setMore] = useState(false);
   const strong = (items || []).filter(x => (x.standouts || 0) >= 3);
@@ -126,9 +183,14 @@ function Studies({ items, geo }) {
     <div class="wrap">
       <header class="h-head">
         <p class="h-eyebrow">The study library</p>
-        <h2 id="studies-title">${strong.length || '…'} national studies. Each one read the whole country at once.</h2>
-        <p class="h-lead">Pick a study and the live map opens on it: SubQ’s findings play one by one, the map flies to each place, and the show carries on from there.</p>
+        <h2 id="studies-title">${strong.length || '…'} national studies and ${lib ? lib.studies.length : '…'} state studies. Each one read its whole evidence at once.</h2>
+        <p class="h-lead">National studies hold every county in America in one request. State studies hold one state’s complete GeoAmCan evidence for one topic, down to tracts, facilities and ZIP codes. Pick one and the live map opens on it: SubQ’s findings play one by one and the map flies to each place.</p>
+        <div class="view-switch h-lib-switch" role="group" aria-label="Study library">
+          <button type="button" class=${scope === 'national' ? 'is-on' : ''} aria-pressed=${String(scope === 'national')} onClick=${() => setScope('national')}>National <small>${strong.length || ''}</small></button>
+          <button type="button" class=${scope === 'state' ? 'is-on' : ''} aria-pressed=${String(scope === 'state')} onClick=${() => setScope('state')}>State <small>${lib ? lib.studies.length : ''}</small></button>
+        </div>
       </header>
+      ${scope === 'state' ? html`<${StateStudies} lib=${lib} />` : html`<div>
       <div class="h-filter" role="group" aria-label="Filter studies by topic">
         ${topics.map(t => html`<button class=${`h-chip ${topic === t ? 'is-on' : ''}`} aria-pressed=${topic === t} onClick=${() => { setTopic(t); setMore(false); }}>${t === 'all' ? 'All topics' : topicById(t)?.name || t}</button>`)}
       </div>
@@ -137,7 +199,7 @@ function Studies({ items, geo }) {
       <div class="h-row-actions">
         ${shown.length > limit && html`<button class="btn btn-ghost" onClick=${() => setMore(true)}>Show all ${shown.length} studies</button>`}
         <a class="text-link" href="#library">Every analysis, including visitors’ questions <${Icon} name="arrowR" size=${16} /></a>
-      </div>
+      </div></div>`}
     </div>
   </section>`;
 }
@@ -213,7 +275,7 @@ function Window({ pkg, items }) {
       <header class="h-head">
         <p class="h-eyebrow">The 4-million-token window</p>
         <h2 id="win-title">The whole country fits in one prompt.</h2>
-        <p class="h-lead">The full national package holds every county, every census tract, every hospital, health center, nursing home, power plant and Superfund site: about ${pkg?.chars ? (pkg.chars / 1e6).toFixed(1) : '…'} million characters. Each study picks the package it needs, from one state's tables to the whole country, and SubQ Savant reads all of it in one pass.</p>
+        <p class="h-lead">The full national package holds every county, every census tract, every hospital, health center, nursing home, power plant and Superfund site: about ${pkg?.chars ? (pkg.chars / 1e6).toFixed(1) : '…'} million characters. A state study goes deeper instead of wider: one state’s complete evidence for one topic, from up to a dozen GeoAmCan datasets, as large as 4.06M tokens in a single request. Either way, SubQ Savant reads all of it in one pass.</p>
       </header>
       <div class="h-win">
         <div class="h-win-row">
@@ -256,7 +318,7 @@ function WholePicture({ byId }) {
       <header class="h-head">
         <p class="h-eyebrow">Whole picture, not snippets</p>
         <h2 id="whole-title">Retrieval guesses what matters first. SubQ doesn’t have to.</h2>
-        <p class="h-lead">A retrieval system fetches a handful of chunks it thinks are relevant, so it can only find the patterns it already knew to look for. SubQ holds everything at once, which is what these studies need.</p>
+        <p class="h-lead">A retrieval system fetches a handful of chunks it thinks are relevant, so it can only find the patterns it already knew to look for. SubQ holds everything at once, which is what these studies need: a county’s clinic count, its broadband gap and its storm history sit in the same context, so the connections between them can be found rather than guessed.</p>
       </header>
       <div class="h-whole-grid">
         <figure class="h-blocks">
@@ -300,11 +362,13 @@ export function Home() {
   const { geo } = useServices();
   const [status, setStatus] = useState(null);
   const [items, setItems] = useState(null);
+  const [lib, setLib] = useState(null);   // completed state studies
   useEffect(() => {
     let alive = true;
     const poll = () => api('/public/status').then(d => { if (alive) setStatus({ ...d, receivedAt: Date.now() }); }, () => {});
     poll(); const t = setInterval(poll, 10000);
     loadAllResults({ fresh: true }).then(x => alive && setItems(x), () => alive && setItems([]));
+    api('/states/studies').then(x => alive && setLib(x), () => alive && setLib({ studies: [], states: 0, tokens: 0 }));
     return () => { alive = false; clearInterval(t); };
   }, []);
   const pkg = status?.package;
@@ -312,7 +376,10 @@ export function Home() {
   const totalTokens = (items || []).reduce((a, x) => a + (x.prompt_tokens || 0), 0);
   const sizes = (items || []).map(x => x.prompt_tokens).filter(v => v > 0);
   const minTok = sizes.length ? Math.min(...sizes) : 0;
-  const maxTok = sizes.length ? Math.max(...sizes) : (pkg?.est_tokens || 0);
+  const stateMax = Math.max(0, ...(lib?.studies || []).map(x => x.prompt_tokens || 0));
+  const maxTok = Math.max(sizes.length ? Math.max(...sizes) : (pkg?.est_tokens || 0), stateMax);
+  const nNational = items ? items.filter(x => (x.standouts || 0) >= 3).length : 0;
+  const nState = lib ? lib.studies.length : 0;
   const counties = pkg?.sections?.find(x => x.key === 'counties')?.rows || 3144;
   const [heroOk, setHeroOk] = useState(true);
   return html`<div class="home h-home">
@@ -326,10 +393,10 @@ export function Home() {
         <div class="h-hero-content wrap">
           <div class="rise"><${PoweredBy} variant="glass" /></div>
           <h1 id="hero-title" class="rise">See America <em>Differently.</em></h1>
-          <p class="h-hero-sub rise" style="animation-delay:.1s">A live national map where SubQ Savant reads the public record of American communities, up to ${maxTok ? tok(maxTok) : '…'} tokens of GeoAmCan data in a single pass, and shows you what it finds.</p>
+          <p class="h-hero-sub rise" style="animation-delay:.1s">A live map where SubQ Savant reads the public record of American communities, nationally and state by state, up to ${maxTok ? tok(maxTok) : '…'} tokens of GeoAmCan data in a single pass, and shows you what it finds.</p>
           <div class="h-hero-cta rise" style="animation-delay:.2s">
             <a class="h-go" href="#explore"><span class="h-go-dot" aria-hidden="true"></span><span>Go to the live map</span><${Icon} name="arrowR" size=${22} /></a>
-            <a class="btn btn-ghost btn-lg" href="#studies" onClick=${e => { e.preventDefault(); document.getElementById('studies')?.scrollIntoView({ behavior: 'smooth' }); }}><span>Browse ${items ? (items.filter(x => (x.standouts || 0) >= 3).length) : ''} studies</span></a>
+            <a class="btn btn-ghost btn-lg" href="#studies" onClick=${e => { e.preventDefault(); document.getElementById('studies')?.scrollIntoView({ behavior: 'smooth' }); }}><span>Browse ${items && lib ? nNational + nState : ''} studies</span></a>
           </div>
           <div class="rise" style="animation-delay:.3s"><${LivePill} status=${status} /></div>
           <div class="rise" style="animation-delay:.38s"><a class="h-story-link" href="/subq-runner">
@@ -342,12 +409,13 @@ export function Home() {
           <div><dt>census tracts</dt><dd><${CountUp} to=${pkg?.sections?.find(x => x.key === 'tracts')?.rows || 0} /></dd></div>
           <div><dt>rows in the full package</dt><dd><${CountUp} to=${pkg?.rows || 0} /></dd></div>
           <div><dt>public datasets</dt><dd><${CountUp} to=${pkg?.datasets?.length || 22} ms=${900} /></dd></div>
-          <div><dt>tokens per question</dt><dd>${minTok && minTok < maxTok * 0.9 ? `${tok(minTok)} – ${tok(maxTok)}` : maxTok ? tok(maxTok) : '…'}</dd></div>
+          <div><dt>state studies</dt><dd><${CountUp} to=${nState} ms=${900} /><small> in ${lib?.states || 0} states</small></dd></div>
+          <div><dt>largest single request</dt><dd>${maxTok ? tok(maxTok) : '…'}</dd></div>
         </dl>
       </section>
 
       <${FactsRibbon} />
-      <${Studies} items=${items} geo=${geo.geo} />
+      <${Studies} items=${items} geo=${geo.geo} lib=${lib} />
       <${Example} id=${FEATURED} />
       <${Window} pkg=${pkg} items=${items} />
       <${WholePicture} byId=${byId} />
@@ -356,9 +424,12 @@ export function Home() {
         <div class="wrap">
           <header class="h-head">
             <p class="h-eyebrow">The data</p>
-            <h2 id="src-title">${pkg?.datasets?.length || 22} public datasets, joined county by county by GeoAmCan.</h2>
+            <h2 id="src-title">${pkg?.datasets?.length || 22} national datasets, plus ${STATE_DATASETS.length} state-level GeoAmCan datasets.</h2>
+            <p class="h-lead">National studies join every county in America. State studies add GeoAmCan’s bulk exports for one state at native resolution: tracts, facilities, schools, ZIP codes, storm events and funding programs, each with its release, units and missing-value markers kept.</p>
           </header>
           <ul class="h-src">${(pkg?.datasets || []).map(d => html`<li>${typeof d === 'string' ? d : d.name}</li>`)}</ul>
+          <p class="h-eyebrow h-src-sub">State evidence</p>
+          <ul class="h-src">${STATE_DATASETS.map(d => html`<li>${d}</li>`)}</ul>
           <div class="h-src-foot"><${PoweredBy} variant="glass" /><span>Every number in a SubQ answer traces back to one of these sources, with its vintage shown in the report.</span></div>
         </div>
       </section>
@@ -366,7 +437,7 @@ export function Home() {
       <section class="h-final">
         <div class="wrap">
           <p class="h-eyebrow">So far</p>
-          <p class="h-final-num"><strong>${items ? items.length : '…'}</strong> analyses · <strong>${tok(totalTokens)}</strong> tokens read by SubQ Savant</p>
+          <p class="h-final-num"><strong>${items && lib ? items.length + nState : '…'}</strong> analyses, national and state · <strong>${tok(totalTokens + (lib?.tokens || 0))}</strong> tokens read by SubQ Savant</p>
           <a class="h-go" href="#explore"><span class="h-go-dot" aria-hidden="true"></span><span>Go to the live map</span><${Icon} name="arrowR" size=${22} /></a>
         </div>
       </section>
