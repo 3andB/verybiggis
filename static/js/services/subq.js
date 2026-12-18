@@ -1,4 +1,5 @@
 // SubQ Savant research service interface.
+import { STATES } from '../data/geography.js';
 // DemoSubQ simulates the staged research sequence locally and builds structured
 // results from the illustrative model. It makes NO AI request.
 // LiveSubQ streams real progress + structured results from Flask:
@@ -52,7 +53,9 @@ class LiveSubQ {
       .slice(-4)
       .map(m => ({ question: m.question, summary: m.response.kind === 'chat' ? m.response.text : m.response.summary,
         flagged: (m.response.flagged || []).slice(0, 60) }));
-    const context = { topic: s.topic, selection: s.selected || null, year: s.year, history };
+    // State View: the chosen state scopes the chat (and any analysis it starts) to that state.
+    const state = s.view === 'state' && s.stateFips ? STATES[s.stateFips][1] : null;
+    const context = { topic: s.topic, selection: s.selected || null, year: s.year, history, state };
     const out = { result: null };
     await streamEvents('/research', { question, context }, this._handler(onStage, onJob, out), signal);
     if (!out.result) throw new Error('The research stream ended before an answer arrived. Please try again.');

@@ -72,9 +72,11 @@ const FUEL_KEY = [['solar', 'Solar'], ['wind', 'Wind'], ['battery', 'Battery'], 
 const swatch = (c, shape = 'dot', extra = '') => html`<i class=${`mk-sw is-${shape}`} style=${`--c:rgb(${c.slice(0, 3).join(',')});${extra}`}></i>`;
 function KeyRow({ icon, children }) { return html`<li class="mk-row">${icon}<span>${children}</span></li>`; }
 
-export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, highlights, selected, compare, facilityTypes, techColors, radar, story, highlightLabel }) {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('vbg.keyCollapsed') === '1');
+export function MapKey({ metric, model, year, layers, topic, bivar, BivarView, highlights, selected, compare, facilityTypes, techColors, radar, story, highlightLabel, fold }) {
+  const [collapsed, setCollapsed] = useState(() => fold || localStorage.getItem('vbg.keyCollapsed') === '1');
   const [method, setMethod] = useState(false);
+  // State View folds the key so the state has the map to itself (not saved; the visitor can open it again).
+  useEffect(() => { if (fold) setCollapsed(true); }, [fold]);
   const d = METRICS[metric];
   if (!d) return null;
   const toggle = () => { localStorage.setItem('vbg.keyCollapsed', collapsed ? '0' : '1'); setCollapsed(!collapsed); };

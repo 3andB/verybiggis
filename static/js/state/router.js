@@ -1,5 +1,9 @@
 // Hash router. Views are plain #names (e.g. #explore, #explore-housing, #care, #library).
 import { app } from './store.js';
+import { STATES } from '../data/geography.js';
+import { fitState, mapApi, stopStory, startStateStudies } from './actions.js';
+
+const BY_ABBR = Object.fromEntries(Object.entries(STATES).map(([f, [, ab]]) => [ab.toLowerCase(), f]));
 
 export const ROUTES = ['home', 'how', 'explore', 'care', 'library'];
 // Old links: no accounts in this standalone demo; Saved research became the Library.
@@ -14,6 +18,8 @@ export function parseHash(hash = location.hash) {
   if (REDIRECTS[raw]) { history.replaceState(null, '', '#' + REDIRECTS[raw]); return { route: REDIRECTS[raw], arg: null }; }
   const [head, ...rest] = raw.split('-');
   if (head === 'explore') {
+    // State View deep link: #explore-state or #explore-state-id
+    if (rest[0] === 'state') return { route: 'explore', arg: null, state: BY_ABBR[rest[1]] || null };
     const t = rest.join('-');
     return { route: 'explore', arg: TOPICS.includes(t) ? t : null };
   }
@@ -29,11 +35,14 @@ export function go(name) {
 
 let first = true;
 export function syncRoute() {
-  const { route, arg } = parseHash();
+  const { route, arg, state } = parseHash();
   const patch = { route, routeArg: arg };
+  const moved = state && state !== app.get().stateFips;
+  if (state !== undefined) Object.assign(patch, { view: 'state', stateFips: state });
   if (route === 'explore') patch.topic = arg || (first ? app.get().prefs.defaultTopic : null) || 'explore';
   first = false;
   app.set(patch);
+  if (moved && mapApi.current) { stopStory(); fitState(state); startStateStudies(state, 1600); }   // back/forward between states
   if (route !== 'home' || !arg) window.scrollTo({ top: 0, behavior: 'instant' });
 }
 

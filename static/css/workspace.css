@@ -245,7 +245,7 @@
 
 /* ---------- Workspace responsive ---------- */
 @media(max-width:1100px){.level-switch button{padding:0 9px;font-size:13px}.ws{--side-w:76px}.ws .ws-nav a span,.ws .ws-user span:last-child,.ws .ws-collapse span{opacity:0}.ws-brand .logo-name{display:none}}
-@media(max-width:900px){
+@media (max-width:700px), (max-height:500px) and (orientation:landscape){
   .ws,.ws.panel-open,.ws.side-collapsed{grid-template-columns:minmax(0,1fr)}
   .ws-side{display:none}
   .ws-mobile-home{display:inline-grid;place-items:center;width:50px;height:50px;border-radius:var(--r-md);background:var(--surface);border:1px solid var(--line-strong)}
@@ -305,3 +305,16 @@
 .cmp-bar.is-b i{background:var(--teal-400)}
 .cmp-bar em{font-style:normal;font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink);min-width:64px;text-align:right}
 @media(max-width:760px){.cmp-heads{grid-template-columns:minmax(0,1fr)}.cmp-legend em{margin-left:0}}
+
+/* Left column: National | State switch + state dropdown */
+.state-nav{display:grid;gap:8px;padding:0 2px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.view-switch{display:grid;grid-template-columns:1fr 1fr;background:var(--night-900);border:1px solid var(--line-strong);border-radius:12px;padding:3px;gap:2px}
+.view-switch button{border:0;background:transparent;color:var(--ink-soft);min-height:36px;border-radius:9px;font-size:14px;font-weight:600;white-space:nowrap;padding:0 6px}
+.view-switch button:hover{color:var(--ink)}
+.view-switch button.is-on{background:var(--teal-300);color:var(--night-900)}
+.view-switch button:focus-visible,.state-select select:focus-visible{outline:2px solid var(--teal-300);outline-offset:2px}
+.state-select select{width:100%;min-height:42px;padding:0 34px 0 12px;border-radius:12px;border:1px solid rgba(95,220,211,.55);background:rgba(95,220,211,.10) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238eeae3' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center;color:var(--ink);font:inherit;font-size:14px;font-weight:600;appearance:none;-webkit-appearance:none;cursor:pointer}
+.state-select select option{background:var(--night-800);color:var(--ink)}
+.state-nav.is-collapsed .view-switch{grid-template-columns:1fr}
+.state-nav.is-collapsed .state-select select{padding:0 6px;background-image:none;text-align:center}
+@media(max-width:1100px){.state-nav .view-switch{grid-template-columns:1fr}.state-nav .state-select select{padding:0 6px;background-image:none}}

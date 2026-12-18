@@ -9,6 +9,8 @@ import os
 import shutil
 import time
 import zipfile
+
+import requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -130,7 +132,7 @@ def request_key(selection):
     return hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
 
 
-def run_export(selection, *, area_key=None, reuse=True, on_progress=None, client=None):
+def run_export(selection, *, area_key=None, reuse=True, on_progress=None, client=None, wait_s=600):
     """Create (or resume / reuse) an export, wait, read the manifest, download and verify
     every file. Returns the ContextExport row. Safe to call again after a crash or refresh:
     the stored job_id and Idempotency-Key resume the same job."""
@@ -158,7 +160,7 @@ def run_export(selection, *, area_key=None, reuse=True, on_progress=None, client
             row.expires_at = datetime.fromisoformat(job["expires_at"].replace("Z", "+00:00"))
         db.session.commit()
         on_progress and on_progress("job", job)
-        job = client.wait(job, on_poll=lambda j: on_progress and on_progress("job", j))
+        job = client.wait(job, timeout=wait_s, on_poll=lambda j: on_progress and on_progress("job", j))
     finally:
         db.session.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_ID})
         db.session.commit()
@@ -199,3 +201,104 @@ def purge_expired():
 
 def iso(dt):
     return dt.astimezone(timezone.utc).isoformat() if dt else None
+
+
+# ---------------------------------------------------------------------------------------------
+# POST /v1/export: complete, resumable NDJSON exports (Organization agreement).
+# Events: metadata, record, checkpoint, heartbeat, complete, error. Records are appended to a local
+# NDJSON file; a checkpoint's cursor is saved only after every preceding record is flushed and fsynced,
+# so a resume never skips or repeats a committed record. HTTP 200 alone is not completion: only a
+# `complete` event whose records_committed matches what we wrote is.
+
+class StreamInterrupted(RuntimeError):
+    """The stream ended without a `complete` event (or sent an `error` event): resume from the cursor."""
+    retry_after = None
+
+
+def stream_export(body, out_path: Path, *, cursor=None, committed=0, on_checkpoint=None, on_meta=None,
+                  api=None, timeout=300):
+    """Stream one POST /v1/export into out_path (appending from `committed` records when resuming).
+
+    on_checkpoint(cursor, records_committed) is called after the file is durable up to that point.
+    Returns (records_committed, metadata_event, complete_event). Raises StreamInterrupted to resume,
+    ExportError for a refused request."""
+    api = api or GeoAmCan()
+    payload = dict(body, cursor=cursor) if cursor else dict(body)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if cursor is None:
+        committed = 0
+        out_path.write_text("")
+    else:
+        _truncate_to_records(out_path, committed)   # drop records written after the last committed checkpoint
+    api._throttle()
+    try:
+        r = api.session.post(BASE_URL + "/v1/export", json=payload, stream=True, timeout=(30, timeout),
+                             headers={"Accept": "application/x-ndjson"})
+    except requests.RequestException as exc:
+        raise StreamInterrupted(f"connect: {exc}") from exc
+    if r.status_code in (429, 500, 502, 503, 504):
+        try:
+            wait = float(r.headers.get("Retry-After") or (r.json().get("error") or {}).get("retry_after_seconds") or 30)
+        except ValueError:
+            wait = 30
+        r.close()
+        exc = StreamInterrupted(f"HTTP {r.status_code} (capacity)")
+        exc.retry_after = wait
+        raise exc
+    if r.status_code != 200:
+        try:
+            detail = _sanitize(r.json())
+        except ValueError:
+            detail = r.text[:300]
+        r.close()
+        raise ExportError("stream export", r.status_code, detail)
+    r.encoding = "utf-8"
+    meta, complete, pending = None, None, 0
+    with r, open(out_path, "a", encoding="utf-8") as out:
+        try:
+            for line in r.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                ev = json.loads(line)
+                kind = ev.get("type")
+                if kind == "record":
+                    out.write(json.dumps(ev["record"], separators=(",", ":"), ensure_ascii=False) + "\n")
+                    pending += 1
+                elif kind == "checkpoint":
+                    if committed + pending != ev["records_committed"]:
+                        raise StreamInterrupted(f"checkpoint mismatch: wrote {committed + pending}, server {ev['records_committed']}")
+                    out.flush()
+                    os.fsync(out.fileno())
+                    committed, pending = ev["records_committed"], 0
+                    on_checkpoint and on_checkpoint(ev["cursor"], committed)
+                elif kind == "metadata":
+                    meta = ev
+                    on_meta and on_meta(ev)
+                elif kind == "complete":
+                    out.flush()
+                    os.fsync(out.fileno())
+                    if committed + pending != ev["records_committed"]:
+                        raise StreamInterrupted(f"complete mismatch: wrote {committed + pending}, server {ev['records_committed']}")
+                    committed, complete = ev["records_committed"], ev
+                    break
+                elif kind == "error":
+                    raise StreamInterrupted(f"stream error event: {_sanitize(ev)}")
+        except (requests.RequestException, ValueError) as exc:
+            raise StreamInterrupted(f"stream dropped: {exc}") from exc
+    if complete is None:
+        raise StreamInterrupted("stream ended without a complete event")
+    return committed, meta, complete
+
+
+def _truncate_to_records(path: Path, n):
+    """Keep the first n lines (records) of an NDJSON file."""
+    if not path.exists():
+        path.write_text("")
+        return
+    keep = 0
+    with open(path, "rb+") as f:
+        for i, line in enumerate(iter(f.readline, b"")):
+            if i == n:
+                break
+            keep += len(line)
+        f.truncate(keep)

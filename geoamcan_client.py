@@ -2,6 +2,7 @@
 import logging
 import os
 import threading
+import random
 import time
 
 import requests
@@ -16,7 +17,8 @@ class GeoAmCanError(RuntimeError):
 
 
 class GeoAmCan:
-    def __init__(self, api_key=None, per_minute=360, timeout=90):
+    def __init__(self, api_key=None, per_minute=None, timeout=90):
+        per_minute = per_minute or int(os.environ.get("GEOAMCAN_RPM", "360"))
         key = api_key or os.environ.get("GEOAMCAN_API_KEY")
         if not key:
             raise GeoAmCanError("GEOAMCAN_API_KEY is not set")
@@ -41,7 +43,7 @@ class GeoAmCan:
         if wait > 0:
             time.sleep(wait)
 
-    def get(self, path, params=None, attempts=6):
+    def get(self, path, params=None, attempts=12):
         url = path if path.startswith("http") else BASE_URL + path
         for attempt in range(1, attempts + 1):
             self._throttle()
@@ -62,7 +64,8 @@ class GeoAmCan:
             err = body.get("error") or {}
             retryable = r.status_code in (429, 500, 502, 503, 504) or err.get("retryable")
             if retryable and attempt < attempts:
-                delay = err.get("retry_after_seconds") or min(60, 2 ** attempt)
+                # GeoAmCan asks for jitter when its database slots are full: never shorter than our backoff.
+                delay = max(float(err.get("retry_after_seconds") or 0), min(60, 2 ** attempt)) * random.uniform(1, 1.5)
                 log.warning("GeoAmCan %s %s (req %s), retrying in %ss", r.status_code, path,
                             body.get("request_id"), delay)
                 time.sleep(float(delay))
@@ -93,7 +96,7 @@ class GeoAmCan:
                 b = {}
             err = b.get("error") or {}
             if (r.status_code in (429, 500, 502, 503, 504) or err.get("retryable")) and attempt < attempts:
-                time.sleep(float(err.get("retry_after_seconds") or min(60, 2 ** attempt)))
+                time.sleep(max(float(err.get("retry_after_seconds") or 0), min(60, 2 ** attempt)) * random.uniform(1, 1.5))
                 continue
             raise GeoAmCanError(f"{path} -> HTTP {r.status_code}: {err.get('message') or r.text[:200]} "
                                 f"(request_id {b.get('request_id')})")

@@ -25,8 +25,8 @@ export function baseStyle(geo) {
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#050c19' } },
-      { id: 'grat-minor', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], false], paint: { 'line-color': 'rgba(142,234,227,0.06)', 'line-width': 0.6 } },
-      { id: 'grat-major', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], true], paint: { 'line-color': 'rgba(142,234,227,0.13)', 'line-width': 0.8, 'line-dasharray': [3, 3] } },
+      { id: 'grat-minor', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], false], paint: { 'line-color': 'rgba(142,234,227,0.072)', 'line-width': 0.6 } },
+      { id: 'grat-major', type: 'line', source: 'graticule', filter: ['==', ['get', 'major'], true], paint: { 'line-color': 'rgba(142,234,227,0.156)', 'line-width': 0.8, 'line-dasharray': [3, 3] } },
       // Coast glow: two soft stacked lines with round joins (wide miter-joined lines spike at every coastline vertex).
       { id: 'land-haze', type: 'line', source: 'nation', layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#33c2b9', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 14, 6, 22], 'line-blur': ['interpolate', ['linear'], ['zoom'], 3, 12, 6, 18], 'line-opacity': 0.10 } },
@@ -91,11 +91,11 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
         st.current.raf = requestAnimationFrame(loop);
       },
       flyTo: (opts) => map.flyTo({ essential: true, duration: 1800, curve: 1.5, ...opts }),
-      fitBounds: (b, opts = {}) => b && map.fitBounds(b, { padding: overlayPadding(map), maxZoom: 9, duration: 1700, pitch: 38, essential: true, ...opts }),
+      fitBounds: (b, opts = {}) => { if (!b) return; st.current.lastFit = { b, opts }; map.fitBounds(b, { padding: overlayPadding(map), maxZoom: 9, duration: 1700, pitch: 38, essential: true, ...opts }); },
       zoomIn: () => map.zoomIn({ duration: 400 }), zoomOut: () => map.zoomOut({ duration: 400 }),
       resetNorth: () => map.easeTo({ bearing: 0, pitch: 0, duration: 700 }),
       setPitch: p => map.easeTo({ pitch: p, duration: 800 }),
-      home: (duration = 1600, extra = {}) => map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true, ...extra }),
+      home: (duration = 1600, extra = {}) => (st.current.lastFit = null, map.fitBounds(US_BOUNDS, { padding: st.current.padFn ? st.current.padFn(map) : homePadding(map), pitch: VIEWS.national.pitch, bearing: VIEWS.national.bearing, duration, essential: true, ...extra })),
       resize: () => map.resize(),
     };
     // Smoother mouse: gentler wheel steps and a soft glide after a drag.
@@ -107,7 +107,17 @@ export function MapView({ geo, view = VIEWS.national, layers = [], onReady, onCl
     map.on('load', () => { st.current.loaded = true; if (fitUS) api.home(0); applyBoundaries(map, st.current.boundaries ?? true); applyTerrain(map, st.current.terrain); onReady?.(api); });
     map.on('zoomend', () => { if (st.current.terrain) applyTerrain(map, true); });
     let roRaf = 0;
-    const ro = new ResizeObserver(() => { cancelAnimationFrame(roRaf); roRaf = requestAnimationFrame(() => map.resize()); });
+    // Phones: the words above the map change height scene to scene; re-frame what was framed so it stays whole.
+    let lastH = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(roRaf); roRaf = requestAnimationFrame(() => {
+      map.resize();
+      const h = el.current?.clientHeight || 0, f = st.current.lastFit;
+      if (lastH && Math.abs(h - lastH) > 24 && f && el.current.closest('.ws.is-phone')) {
+        map.fitBounds(f.b, { padding: overlayPadding(map), maxZoom: 9, pitch: 38, essential: true, ...f.opts, duration: 600 });
+        window.dispatchEvent(new Event('vbg:refit'));
+      }
+      lastH = h;
+    }); });
     ro.observe(el.current);
     return () => { cancelAnimationFrame(st.current.raf); cancelAnimationFrame(roRaf); ro.disconnect(); map.remove(); st.current = {}; };
   }, [geo]);
@@ -167,15 +177,18 @@ function overlayPadding(map) {
   const box = map.getContainer().getBoundingClientRect();
   const base = { top: 60, bottom: 60, left: 40, right: 40 };
   const ws = map.getContainer().closest('.ws-map');
+  if (ws?.closest('.ws.is-phone')) return { top: 20, bottom: Math.round(box.height * 0.16), left: 14, right: 14 };   // tilt magnifies the near edge   // phones: the map box is already the open area
   if (!ws || box.width < 700) return box.width < 700 ? { top: 120, bottom: 140, left: 16, right: 16 } : { top: 90, bottom: 110, left: 60, right: 60 };
   const r = sel => { const el = ws.querySelector(sel); if (!el || !el.offsetParent) return null; const b = el.getBoundingClientRect(); return b.width && b.height ? b : null; };
   const top = r('.ws-topbar'), left = r('.ws-left-stack'), right = r('.ws-right-stack'), bottom = r('.ws-bottom');
   const p = { ...base };
   if (top) p.top = Math.max(p.top, top.bottom - box.top + 24);
-  if (left && left.height > 80) p.left = Math.max(p.left, left.right - box.left + 24);
+  if (left && left.height > 80) p.left = Math.max(p.left, Math.min(left.right - box.left + 24, box.width * 0.3));
   if (right && right.height > 80) p.right = Math.max(p.right, box.right - right.left + 24);
   // The bottom-left key can be tall; it only covers a corner, so it may not push the whole fit upward.
-  if (bottom) p.bottom = Math.max(p.bottom, Math.min(box.bottom - bottom.top + 20, box.height * 0.18));
+  // A tall bottom-left key is a column on the left, not a strip along the bottom.
+  if (bottom && bottom.height > box.height * 0.3) p.left = Math.max(p.left, bottom.right - box.left + 24);
+  else if (bottom) p.bottom = Math.max(p.bottom, Math.min(box.bottom - bottom.top + 20, box.height * 0.18));
   p.left = Math.min(p.left, box.width * 0.34);
   // Never squeeze the open area below a third of the map.
   if (p.left + p.right > box.width * 0.66) { const k = (box.width * 0.66) / (p.left + p.right); p.left *= k; p.right *= k; }
@@ -185,6 +198,7 @@ function overlayPadding(map) {
 
 function homePadding(map) {
   const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+  if (map.getContainer().closest('.ws.is-phone')) return { top: 16, bottom: 16, left: 10, right: 10 };
   return w < 700 ? { top: 200, bottom: 150, left: 16, right: 16 } : { top: Math.min(140, h * 0.16), bottom: Math.min(150, h * 0.18), left: 40, right: 70 };
 }
 

@@ -1,9 +1,11 @@
 // Cross-component actions that connect research results, the map and saved work.
 import { app, toast, openModal } from './store.js';
 import { boundsOf } from '../lib/geo.js';
-import { buildStory, resultTopics, topicOfMetric } from './story.js';
+import { buildStory, resultTopics, topicOfMetric, stateStoryResp, studyLayer } from './story.js';
 import { api } from '../services/http.js';
 import { SHOT, markShotReady } from './shot.js';
+import { STATES } from '../data/geography.js';
+import { METRICS } from '../data/topics.js';
 
 export const mapApi = { current: null, model: null, geo: null };
 
@@ -41,7 +43,8 @@ export function fitFips(fips, opts) {
 // Centre on what is selected: a county, else the highlighted counties, else the whole country.
 export function recenterOnSelection() {
   const s = app.get();
-  if (s.selected) fitFips([s.selected], { maxZoom: 7.4, pitch: 38 });
+  if (s.view === 'state' && s.stateFips && !s.selected) fitState(s.stateFips);
+  else if (s.selected) fitFips([s.selected], { maxZoom: 7.4, pitch: 38 });
   else if (s.highlights.length) fitFips(s.highlights, s.highlights.length === 1 ? { maxZoom: 7.5, pitch: 38 } : { maxZoom: 6.8, pitch: 38 });
   else mapApi.current?.home(900);
 }
@@ -50,7 +53,7 @@ export function recenterOnSelection() {
 export function setTopicQuiet(topic) {
   if (app.get().route !== 'explore' || app.get().topic === topic) return;
   app.set({ topic, topicByStory: true }); // the Workspace topic effect keeps the layer this time
-  history.replaceState(null, '', topic === 'explore' ? '#explore' : `#explore-${topic}`);
+  if (app.get().view !== 'state') history.replaceState(null, '', topic === 'explore' ? '#explore' : `#explore-${topic}`);   // State View keeps #explore-state-xx
 }
 
 // ---- Animated reveal: counties fill in from lowest to highest value over ~1.6s.
@@ -152,12 +155,15 @@ function applyScene(resp, sc, i = 0) {
   app.set({ highlights: sc.fips || [], highlightLabel: sc.label, highlightQuestion: resp.question || null, highlightNote: null,
     metric: sc.metric, bivar: sc.bivar || null, year: sc.timeline ? sc.timeline[0] : (resp.year || cur.year),
     storyTopics: resultTopics(resp), mapAnalysis: miniOf(resp), layers: { ...cur.layers, choropleth: true, terrain: false } });
-  setTopicQuiet(topicOfMetric(sc.bivar ? sc.bivar.x : sc.metric));
+  setTopicQuiet(resp.state && resp.topics?.[0] ? resp.topics[0] : topicOfMetric(sc.bivar ? sc.bivar.x : sc.metric));
   if (sc.reveal) animateReveal();
   const [bearing, pitch] = ANGLES[i % ANGLES.length];
   // Whole-country scenes still frame Alaska/Hawaii when that is all the analysis or scene is about.
   const away = offshoreFocus(sc.fips?.length ? sc.fips : resp.flagged, `${sc.label || ''} ${sc.caption?.kicker || ''} ${sc.caption?.title || ''}`);
-  if (away) fitFips(away, { maxZoom: away.length === 1 ? 7.2 : 5.6, pitch, bearing, duration: MOVE_MS });
+  if (resp.state) {   // State View replays stay framed on the state
+    if (sc.camera === 'us' || !sc.fips?.length) fitState(resp.state, { pitch: Math.min(pitch, 35), bearing, duration: MOVE_MS });
+    else fitFips(sc.fips, { maxZoom: sc.maxZoom || 8, pitch, bearing, duration: MOVE_MS });
+  } else if (away) fitFips(away, { maxZoom: away.length === 1 ? 7.2 : 5.6, pitch, bearing, duration: MOVE_MS });
   else if (sc.camera === 'us' || !sc.fips?.length) mapApi.current?.home(MOVE_MS, { bearing, pitch });
   else fitFips(sc.fips, { maxZoom: sc.maxZoom || 6.8, pitch, bearing, duration: MOVE_MS });
   drift(i, sc.duration);
@@ -205,6 +211,12 @@ export const jobOf = r => r?.job_id ?? r?.id;
 // The analysis the show moves to next: the next older one, wrapping to the newest.
 function peekNextAnalysis(resp) {
   const s = app.get();
+  if (resp?.state) {
+    const list = stateStudyList(resp.state);
+    if (!list.length) return null;
+    const k = (list.findIndex(x => x.id === resp.studyId) + 1) % list.length;
+    return { id: list[k].id, title: list[k].title };
+  }
   const list = s.analysisTour?.list?.length ? s.analysisTour.list : (s.publicStatus?.latest || []);
   if (!list.length) return null;
   const i = list.findIndex(x => x.id === jobOf(resp));
@@ -216,6 +228,7 @@ function peekNextAnalysis(resp) {
 async function nextShowAnalysis() {
   const st = app.get().story;
   if (!st?.show || !st.playing) return;
+  if (st.resp?.state) { stepStateStudy(st.resp.state, 1, { auto: true }); return; }
   let at = app.get().analysisTour;
   const curId = jobOf(st.resp);
   try {
@@ -274,6 +287,14 @@ export function stepStory(d) {
   app.set({ story: { ...st, playing: false, show: false } });
   runScene(i);
 }
+// Phones: ◀ ▶ move a scene but the replay keeps playing from there.
+export function stepStoryKeep(d) {
+  const st = app.get().story;
+  if (!st) return;
+  const i = Math.max(0, Math.min(st.scenes.length - 1, st.i + d));
+  app.set({ story: { ...st, playing: true, show: true } });
+  runScene(i);
+}
 export function gotoScene(i) { const st = app.get().story; if (st) { app.set({ story: { ...st, playing: false, show: false } }); runScene(i); } }
 export function stopStory() { clearTimers(); mapApi.current?.map?.stop(); app.set({ story: null }); }
 
@@ -291,7 +312,7 @@ export function showFindings(resp, finding) {
 // A stand-out fact: its counties on the map, centred, with the reason it is interesting in the banner.
 export function showStandout(resp, st) {
   pauseStory();
-  setTopicQuiet(topicOfMetric(st.metric));
+  setTopicQuiet(resp.state && resp.topics?.[0] ? resp.topics[0] : topicOfMetric(st.metric));
   app.set({ mapAnalysis: miniOf(resp), storyTopics: resultTopics(resp), highlights: st.fips, highlightLabel: st.title, highlightQuestion: resp.question || null,
     highlightNote: { fact: st.fact, why: st.why }, metric: st.metric, bivar: null, year: resp.year,
     layers: { ...app.get().layers, choropleth: true, terrain: false } });
@@ -358,13 +379,14 @@ export async function gotoAnalysis(dir) {
   clearTimeout(factTimer);
   try { playStory(await fetchPublicResult(at.list[k].id), { show: true }); } catch { toast('Could not load that analysis', 'warn'); }
 }
-export const olderAnalysis = () => gotoAnalysis(1);
+export const olderAnalysis = () => (app.get().view === 'state' && app.get().stateFips ? stepStateStudy(app.get().stateFips, 1) : gotoAnalysis(1));
 
 // ▶ on the title bar: play the analysis on the map (or the newest) with all its findings, then keep the show going.
 export async function playShow() {
   pauseFactTour();
   const s = app.get();
   if (s.story) { resumeStory(); return; }
+  if (s.view === 'state' && s.stateFips) { stepStateStudy(s.stateFips, 0); return; }
   let id = s.mapAnalysis?.id;
   if (!id) {
     try { id = (await api('/public/results?limit=1')).items?.[0]?.id; } catch { /* below */ }
@@ -372,7 +394,72 @@ export async function playShow() {
   }
   try { playStory(await fetchPublicResult(id), { show: true }); } catch { toast('Could not load that analysis', 'warn'); }
 }
-export const newerAnalysis = () => gotoAnalysis(-1);
+export const newerAnalysis = () => (app.get().view === 'state' && app.get().stateFips ? stepStateStudy(app.get().stateFips, -1) : gotoAnalysis(-1));
+
+// ---- State View replays: a state's completed studies play like national analyses, one after another.
+const stateStudyCache = new Map();
+export function stateStudyList(fips) {
+  const d = app.get().stateDetail;
+  if (!d || d.fips !== fips) return [];
+  const order = (d.latest || []).map(x => x.category);   // newest first
+  return (d.studies || []).filter(x => x.status === 'completed')
+    .map(x => ({ id: x.id, category: x.category, title: (d.latest || []).find(l => l.category === x.category)?.title || x.category }))
+    .sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
+}
+export function fetchStateStudy(fips, sid) {
+  const key = `${fips}:${sid}`;
+  if (!stateStudyCache.has(key)) {
+    stateStudyCache.set(key, api(`/states/${STATES[fips][1].toLowerCase()}/studies/${sid}`).then(d => stateStoryResp({
+      ...d.result, kind: 'state_study', category: d.category, studyId: d.id, job_id: d.job_id, id: d.job_id,
+      question: d.result.question || d.question, title: d.result.title,
+      context: { ...(d.run || {}), latency_s: d.run?.duration_s }, package: d.package, finishedAt: d.finished_at,
+    }, fips)).catch(e => { stateStudyCache.delete(key); throw e; }));
+  }
+  return stateStudyCache.get(key);
+}
+export async function playStateStudy(fips, sid, { show = true } = {}) {
+  stopStateShow(); pauseFactTour(); pauseLayers();
+  try {
+    const r = await fetchStateStudy(fips, sid);
+    if (app.get().stateFips !== fips || app.get().view !== 'state') return;
+    app.set({ stateResp: r });
+    playStory(r, { show });
+    startFloatSoft();
+  } catch { toast('Could not load that study', 'warn'); }
+}
+export function stepStateStudy(fips, dir, { auto = false } = {}) {
+  const list = stateStudyList(fips);
+  if (!list.length) { if (!auto) toast('Studies appear here as SubQ completes them'); return; }
+  const cur = app.get().story?.resp?.studyId;
+  const i = list.findIndex(x => x.id === cur);
+  const k = i < 0 ? (dir < 0 ? list.length - 1 : 0) : ((i + dir) % list.length + list.length) % list.length;
+  playStateStudy(fips, list[k].id);
+}
+// Wait (briefly) for the state's study list, then play its newest completed study; else the layer tour.
+export function startStateStudies(fips, delay = 0) {
+  const t0 = Date.now();
+  const go = () => {
+    if (app.get().stateFips !== fips || app.get().view !== 'state' || app.get().story) return;
+    const d = app.get().stateDetail;
+    if (!d || d.fips !== fips) { if (Date.now() - t0 < 6000) setTimeout(go, 300); else startStateShow(fips); return; }
+    const list = stateStudyList(fips);
+    if (list.length) playStateStudy(fips, list[0].id); else startStateShow(fips);
+  };
+  setTimeout(go, delay);
+}
+function startFloatSoft() { /* story scenes drift the camera themselves */ }
+// A state stand-out fact: its counties on the map under its study's layer, with the study in the SubQ window.
+export async function gotoStateFact(f) {
+  const fips = app.get().stateFips;
+  if (!fips || !f) return;
+  stopStateShow(); pauseLayers();
+  const study = stateStudyList(fips).find(x => x.category === f.study);
+  let r = { kind: 'state_study', state: fips, title: f.title };
+  try { if (study) r = await fetchStateStudy(fips, study.id); } catch { /* fact still shows */ }
+  stopStory();
+  if (r.studyId) app.set({ stateResp: r });
+  showStandout(r, { ...f, fips: [...new Set((f.fips || []).map(g => String(g).slice(0, 5)))], metric: studyLayer(f.study) });
+}
 
 // ---------- Layer tour: ◀ ▶ on the layer row step through the topic's layers; ▶ cycles them.
 let layerTimer = 0;
@@ -393,3 +480,163 @@ export function playLayers(list) {
   stepLayer(1, list);
 }
 export function pauseLayers() { clearTimeout(layerTimer); if (app.get().layerTour) app.set({ layerTour: false }); }
+
+// ---- National | State view (left column). The hash keeps a deep link: #explore-state-ID.
+const ABBR = Object.fromEntries(Object.entries(STATES).map(([f, [, ab]]) => [f, ab]));
+
+function stateHash(fips) {
+  if (app.get().route !== 'explore') return;
+  const h = fips ? `#explore-state-${ABBR[fips].toLowerCase()}` : app.get().view === 'state' ? '#explore-state' : '#explore';
+  if (location.hash !== h) history.replaceState(null, '', location.search + h);
+}
+
+// Centre a state in the open part of the map, flat and north-up. Runs a frame later, so panels that
+// State View adds or removes are laid out before the free area is measured. Small states (DC, RI) cap the zoom.
+export function fitState(fips, opts = {}) {
+  const list = (mapApi.model?.counties || []).filter(c => c.fips.startsWith(fips)).map(c => c.fips);
+  const b = boundsOf(mapApi.model, list);
+  if (!b) return;
+  b[0][0] = Math.max(b[0][0], -179.5);   // Alaska: the western Aleutians cross 180°; the map has no world copies
+  setTimeout(() => {
+    if (app.get().stateFips !== fips) return;
+    mapApi.current?.fitBounds(b, { maxZoom: 9, pitch: 0, bearing: 0, duration: 1500, ...opts });
+  }, 60);
+}
+
+export function selectState(fips, { fly = true, show = true } = {}) {
+  if (!STATES[fips]) return;
+  stopStory(); pauseFactTour(); pauseLayers(); stopStateShow();
+  const s = app.get();
+  app.set({ view: 'state', stateFips: fips, highlights: [], highlightLabel: null, highlightNote: null, bivar: null, storyTopics: [], mapAnalysis: null, stateStudyOpen: null, stateResp: null,
+    selected: s.selected?.startsWith(fips) ? s.selected : null, compareWith: null });
+  stateHash(fips);
+  if (fly) fitState(fips);
+  if (show) startStateStudies(fips, fly ? 1700 : 0);
+}
+
+export function setView(view) {
+  const s = app.get();
+  if (view === s.view) { if (view === 'state' && s.stateFips) selectState(s.stateFips); return; }
+  if (view === 'national') {
+    stopStateShow(); stopStory();
+    app.set({ view: 'national', stateFips: null, selected: null, highlights: [], highlightLabel: null, highlightNote: null, mapAnalysis: null, storyTopics: [], stateStudyOpen: null });
+    stateHash(null);
+    mapApi.current?.home(1400);
+    setTimeout(() => { if (app.get().view === 'national' && !app.get().story) playShow(); }, 1600);   // the national show resumes
+    return;
+  }
+  app.set({ view: 'state' });
+  stateHash(s.stateFips);
+  if (s.stateFips) { selectState(s.stateFips); return; }
+  // No state chosen yet: sense where the visitor is (browser location, asked once; stays in the browser).
+  app.set({ stateSensing: true, stateSensed: null });
+  const t0 = Date.now();
+  senseState().then(({ fips: f, how }) => {
+    // Let the radar sweep at least once, so the pop-up reads as a moment rather than a flicker.
+    setTimeout(() => {
+      app.set({ stateSensing: false, stateSensed: { fips: f, how } });
+      if (app.get().view !== 'state' || app.get().stateFips) return;
+      if (f) selectState(f);
+    }, Math.max(0, 1600 - (Date.now() - t0)));
+  });
+}
+
+// ---- Sensing the visitor's state: geolocation → point-in-polygon on the state shapes. Nothing is sent anywhere.
+// If location is unavailable or declined, time zones that belong to one state are a fallback.
+const TZ_STATE = { 'Pacific/Honolulu': '15', 'America/Anchorage': '02', 'America/Juneau': '02', 'America/Sitka': '02',
+  'America/Nome': '02', 'America/Phoenix': '04', 'America/Detroit': '26', 'America/Boise': '16',
+  'America/Indiana/Indianapolis': '18', 'America/Kentucky/Louisville': '21', 'America/Puerto_Rico': null };
+export function senseState() {
+  const fromPoint = (lon, lat) => {
+    const f = (mapApi.geo?.statesFC?.features || []).find(ft => d3.geoContains(ft, [lon, lat]));   // eslint-disable-line no-undef
+    return f ? f.id : null;
+  };
+  const fromZone = () => {
+    try {
+      const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const f = TZ_STATE[z] || (z.startsWith('America/Indiana/') ? '18' : null);
+      return { fips: f, how: f ? 'timezone' : null };
+    } catch { return { fips: null, how: null }; }
+  };
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve(fromZone());
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    setTimeout(() => finish(fromZone()), 9000);
+    navigator.geolocation.getCurrentPosition(p => {
+      const f = fromPoint(p.coords.longitude, p.coords.latitude);
+      finish(f ? { fips: f, how: 'location' } : fromZone());
+    }, () => finish(fromZone()), { enableHighAccuracy: false, timeout: 8000, maximumAge: 3600000 });
+  });
+}
+
+// ---- State show: the camera floats over the chosen state while its layers play one after another
+// (and, once its studies are complete, their findings). Any touch on the map, or a layer choice, stops it.
+const STATE_TOUR = ['density', 'share65', 'poverty', 'income', 'shortage', 'providers', 'drive', 'uninsured', 'unemployment',
+  'econDistress', 'housingBurden', 'homeValue', 'eduGap', 'resilienceRisk', 'envBurden', 'investGap'];
+const STATE_LAYER_MS = 9000;
+let stateTimer = 0, floatTimer = 0, floatOn = false, floatBase = null, floatStep = 0;
+
+export function startStateShow(fips, delay = 0) {
+  stopStateShow();
+  const list = STATE_TOUR.filter(m => METRICS[m]?.real);
+  app.set({ stateShow: { fips, playing: true } });
+  const step = k => {
+    const st = app.get().stateShow;
+    if (!st?.playing || st.fips !== fips || !list.length) return;
+    const m = list[k % list.length];
+    app.set({ metric: m, bivar: null });
+    setTopicQuiet(topicOfMetric(m));
+    animateReveal(1300);
+    stateTimer = setTimeout(() => step(k + 1), STATE_LAYER_MS);
+  };
+  stateTimer = setTimeout(() => { step(Math.max(0, list.indexOf(app.get().metric))); startFloat(fips); }, delay + 400);
+}
+
+// A layer the visitor picks ends the layer cycle; the camera keeps floating over the state.
+export function stopStateLayers() {
+  clearTimeout(stateTimer);
+  if (app.get().stateShow?.playing) app.set({ stateShow: { ...app.get().stateShow, playing: false } });
+}
+
+export function stopStateShow() {
+  clearTimeout(stateTimer);
+  stopFloat();
+  if (app.get().stateShow?.playing) app.set({ stateShow: { ...app.get().stateShow, playing: false } });
+}
+
+// Floating camera: slow eases around the framed state (bearing sway, gentle pitch and zoom breathing).
+const FLOAT = [[-12, 34, 0.06], [6, 42, 0.16], [12, 30, 0.02], [-4, 40, 0.12]];
+function startFloat(fips) {
+  const map = mapApi.current?.map;
+  if (SHOT || !map || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  floatOn = true; floatStep = 0;
+  const next = () => {
+    if (!floatOn || app.get().stateFips !== fips) return;
+    const [bearing, pitch, dz] = FLOAT[floatStep++ % FLOAT.length];
+    // Phones have a short map: tilting brings the near edge closer, so pull back a little to keep the state whole.
+    const back = document.querySelector('.ws.is-phone') ? 0.4 : 0;
+    map.easeTo({ center: floatBase.center, bearing, pitch, zoom: floatBase.zoom + dz - back, duration: 8000,
+      easing: t => 0.5 - Math.cos(Math.PI * t) / 2, essential: true });
+    floatTimer = setTimeout(next, 8000);
+  };
+  // Float around where the fly-in lands: wait for the framing move to finish before taking the base view.
+  const begin = () => {
+    if (!floatOn || app.get().stateFips !== fips) return;
+    if (map.isMoving()) { floatTimer = setTimeout(begin, 250); return; }
+    floatBase = { center: map.getCenter(), zoom: map.getZoom() };
+    next();
+  };
+  begin();
+}
+// The map re-framed itself (phone layout changed size): float around the new view.
+window.addEventListener('vbg:refit', () => {
+  const map = mapApi.current?.map;
+  if (!floatOn || !map) return;
+  map.once('moveend', () => { if (floatOn) floatBase = { center: map.getCenter(), zoom: map.getZoom() }; });
+});
+function stopFloat() {
+  if (!floatOn) return;
+  floatOn = false; clearTimeout(floatTimer);
+  mapApi.current?.map?.stop();
+}

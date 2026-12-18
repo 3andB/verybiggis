@@ -28,7 +28,7 @@ export async function loadPublicResult(id, { quiet, play } = {}) {
 }
 
 // Shared poller: one per page, started by the strip.
-function usePublicStatus() {
+export function usePublicStatus() {
   const seen = useRef(null);
   useEffect(() => {
     let alive = true, timer;
@@ -44,7 +44,7 @@ function usePublicStatus() {
           if (seen.current == null) {
             // Every visit to the map: play the latest analysis right away (the welcome note only on the first visit).
             const pick = a.pendingPlay || top;   // the Library's "Play on the map" choice, else the newest
-            if (pick && a.route === 'explore' && !a.story) {
+            if (pick && a.route === 'explore' && !a.story && a.view !== 'state') {
               app.set({ pendingPlay: null });
               const first = !localStorage.getItem(SEEN_STORY);
               localStorage.setItem(SEEN_STORY, '1');
@@ -53,7 +53,7 @@ function usePublicStatus() {
           } else if (top && top !== seen.current) {
             const own = JSON.parse(localStorage.getItem(OWN_JOB_KEY) || 'null');
             if (own?.id !== top) {
-              if (!a.selected && !a.story?.playing) loadPublicResult(top, { quiet: true, play: true }).then(r => r && toast(`New public analysis: ${r.title}`));
+              if (!a.selected && !a.story?.playing && a.view !== 'state') loadPublicResult(top, { quiet: true, play: true }).then(r => r && toast(`New public analysis: ${r.title}`));
               else toast(`New public analysis finished: ${s.latest[0].title || s.latest[0].question}`);
             }
           }
@@ -175,7 +175,7 @@ export function AnalysisCountdown() {
 
 // Both bars are drawn every animation frame straight from the show's clock (scene start + durations),
 // so they move smoothly and can never drift from the real scene timers.
-const sceneFrac = () => {
+export const sceneFrac = () => {
   const st = app.get().story;
   if (!st?.at) return 0;
   return (Date.now() - st.at) / st.scenes[st.i].duration;
@@ -186,7 +186,7 @@ const analysisFrac = () => {
   const { total, elapsed } = showRemaining(st);
   return elapsed / total;
 };
-function SmoothBar({ frac }) {
+export function SmoothBar({ frac }) {
   const el = useRef();
   useEffect(() => {
     let raf;
@@ -209,6 +209,8 @@ export function PublicStage() {
   useTick();
   const st = useApp(s => s.publicStatus);
   const story = useApp(s => s.story);
+  const view = useApp(s => s.view);
+  if (view === 'state' && !story?.resp?.state) return null;   // State View: only a state study replay
   if (!st && !story) return null;
   const drift = st ? (Date.now() - st.receivedAt) / 1000 : 0;
   const now = st?.now?.[0];
@@ -227,7 +229,7 @@ export function PublicStage() {
       </div>
       ${sc.kind === 'standout' ? html`<${SubQMini} a=${miniOf(story.resp)} why=${c.why} />` : c.why && html`<p class="strip-why"><strong>Why it stands out:</strong> ${c.why}</p>`}
       ${c.note && html`<p class="strip-note">${c.note}</p>`}
-      ${story.auto && story.i === 0 && html`<p class="strip-note strip-hello">New here? This is a replay of a real SubQ Savant analysis of the whole country.
+      ${story.auto && story.i === 0 && !story.resp.state && html`<p class="strip-note strip-hello">New here? This is a replay of a real SubQ Savant analysis of the whole country.
         Touch the map to explore on your own, open <strong>Analyses</strong> for more, or ask your own question in the chat.</p>`}
       <footer class="strip-foot">
         <button class="icon-btn" aria-label="Previous scene" onClick=${() => stepStory(-1)} disabled=${story.i === 0}><${Icon} name="chevL" size=${16} /></button>
@@ -235,7 +237,9 @@ export function PublicStage() {
         <button class="icon-btn" aria-label="Next scene" onClick=${() => stepStory(1)} disabled=${story.i >= story.scenes.length - 1}><${Icon} name="chevR" size=${16} /></button>
         <ol class="strip-dots" aria-label="Scenes">${story.scenes.map((s, i) => html`<li><button class=${`${i === story.i ? 'is-on' : ''} k-${s.kind}`}
           aria-label=${`Scene ${i + 1}: ${s.label}`} aria-current=${i === story.i ? 'step' : undefined} onClick=${() => gotoScene(i)}></button></li>`)}</ol>
-        <button class="text-link small" onClick=${() => openModal('subq', { tab: 'past', id: story.resp.job_id })}>Full report</button>
+        ${story.resp.state
+          ? html`<button class="text-link small" onClick=${() => { pauseStory(); app.set({ stateStudyOpen: story.resp.category }); }}>Full study</button>`
+          : html`<button class="text-link small" onClick=${() => openModal('subq', { tab: 'past', id: story.resp.job_id })}>Full report</button>`}
       </footer>
       ${story.playing && html`<${Countdown} story=${story} />`}
     </section>`;

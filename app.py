@@ -44,6 +44,8 @@ from research import bp as api_bp  # noqa: E402
 
 app.register_blueprint(admin_bp)
 app.register_blueprint(api_bp)
+from states_api import bp as states_bp  # noqa: E402
+app.register_blueprint(states_bp)
 
 
 @login_manager.user_loader
@@ -127,6 +129,75 @@ def package_size_cmd(path):
         click.echo(f"{pkg['est_tokens']:>10,}  {scope['label'] if scope else 'National, all tables'}  [{secs}]")
 
 
+@app.cli.command("queue-state-studies")
+@click.argument("states", nargs=-1, required=True)
+@click.option("--categories", default="", help="Comma-separated study ids (default: all 8)")
+@click.option("--refresh", is_flag=True, help="Re-run studies that already completed")
+@click.option("--ready", is_flag=True, help="Only studies whose datasets are all complete")
+def queue_state_studies_cmd(states, categories, refresh, ready):
+    """Build packages and queue State Intelligence Studies (one Savant request each). STATES may be ALL."""
+    import state_runner
+    from health_context import STATES as ALL
+    if list(states) == ["ALL"]:
+        first = ["16", "48", "12"]
+        states = first + [f for f in ALL if f not in first]
+    state_runner.queue(list(states), [c for c in categories.split(",") if c] or None, echo=click.echo, refresh=refresh, ready=ready)
+
+
+@app.cli.command("run-state-studies")
+@click.option("--max-concurrent", default=0, help="Default: SUBQ_MAX_CONCURRENT")
+@click.option("--idle-exit", is_flag=True)
+def run_state_studies_cmd(max_concurrent, idle_exit):
+    """Concurrent SubQ runner for state studies, admitted through the token ledger."""
+    import state_runner
+    state_runner.run_forever(app, max_concurrent or None, echo=click.echo, idle_exit=idle_exit)
+
+
+@app.cli.command("build-state")
+@click.argument("state")
+@click.option("--only", default="", help="Comma-separated dataset keys")
+@click.option("--refresh", is_flag=True, help="Fetch complete datasets again")
+def build_state_cmd(state, only, refresh):
+    """Pull a state's evidence datasets from GeoAmCan (resumable)."""
+    from state_evidence import build_state
+    rows = build_state(state, only=[x for x in only.split(",") if x] or None, refresh=refresh, echo=click.echo)
+    for r in rows:
+        click.echo(f"{r['dataset']:34} {r['status']:12} {r['records']:>9,} {r['release'] or ''} {(r['error'] or '')[:120]}")
+
+
+@app.cli.command("ingest")
+@click.option("--areas", default="", help="Comma-separated USPS or FIPS (default: all states, DC, territories)")
+@click.option("--queues", default="export,context,dedicated")
+@click.option("--export-workers", default=12)
+@click.option("--dedicated-workers", default=8)
+def ingest_cmd(areas, queues, export_workers, dedicated_workers):
+    """Full GeoAmCan ingestion: export + context + dedicated queues, resumable."""
+    import ingest
+    from health_context import USPS_TO_FIPS
+    sel = [a if a.isdigit() else {**USPS_TO_FIPS, **{v: k for k, v in ingest.TERRITORIES.items()}}[a.upper()]
+           for a in areas.split(",") if a]
+    ingest.run(areas=sel or None, queues=tuple(queues.split(",")), export_workers=export_workers,
+               dedicated_workers=dedicated_workers, echo=click.echo)
+
+
+@app.cli.command("ingest-status")
+def ingest_status_cmd():
+    """Progress by state and dataset."""
+    import ingest
+    rows, ctx = ingest.status_rows()
+    by = {}
+    for st, ds, status, n, err in rows:
+        by.setdefault(st, []).append((ds, status, n))
+    for st in sorted(by):
+        done = sum(1 for _, s, _ in by[st] if s == "complete")
+        recs = sum(n or 0 for _, _, n in by[st])
+        bad = [f"{d}:{s}" for d, s, _ in by[st] if s not in ("complete", "streaming")]
+        c = ctx.get(st)
+        click.echo(f"{ingest.ALL_AREAS.get(st, st):3} {done:>3}/{len(by[st]):<3} complete  {recs:>11,} records"
+                   f"  context={(c.state + ' ' + format(c.context_tokens or 0, ',') + ' tok') if c else '-'}"
+                   f"  {' '.join(bad)[:160]}")
+
+
 @app.cli.command("geoamcan-export-check")
 @click.option("--geoid", default="16005", help="County FIPS (default Bannock County, ID)")
 @click.option("--datasets", default="acs")
@@ -175,6 +246,15 @@ def not_found(e):
 @app.errorhandler(500)
 def server_error(e):
     return render_template("errors/500.html"), 500
+
+
+@app.route("/subq-runner")
+def subq_runner_story():
+    """The story of the State Intelligence run on SubQ Savant: context and rate limits, measured."""
+    from research import STATE_FULL
+    from state_context import STUDIES
+    return render_template("subq_runner.html", state_names=STATE_FULL,
+                           categories={k: v[0] for k, v in STUDIES.items()})
 
 
 @app.route("/health")

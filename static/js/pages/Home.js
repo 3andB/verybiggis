@@ -332,6 +332,9 @@ export function Home() {
             <a class="btn btn-ghost btn-lg" href="#studies" onClick=${e => { e.preventDefault(); document.getElementById('studies')?.scrollIntoView({ behavior: 'smooth' }); }}><span>Browse ${items ? (items.filter(x => (x.standouts || 0) >= 3).length) : ''} studies</span></a>
           </div>
           <div class="rise" style="animation-delay:.3s"><${LivePill} status=${status} /></div>
+          <div class="rise" style="animation-delay:.38s"><a class="h-story-link" href="/subq-runner">
+            <span class="h-story-new">New</span><b>States, all at once:</b> how we pushed SubQ Savant's context window and rate limits together
+            <${Icon} name="arrowR" size=${16} /></a></div>
           <div class="h-hero-ask rise" style="animation-delay:.38s"><${AskField} size="md" /></div>
         </div>
         <dl class="h-hero-stats rise" style="animation-delay:.45s" aria-label="What every question carries">

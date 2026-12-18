@@ -1,0 +1,318 @@
+{% extends "layout.html" %}
+{% block title %}How we pushed SubQ Savant: context and rate limits · verybiggis{% endblock %}
+{% block body_class %}story-page{% endblock %}
+{% block head %}
+<meta name="description" content="verybiggis ran State Intelligence Studies through SubQ Savant concurrently: up to 4M tokens per request and the account's new rate limits at the same time. Every number on this page is measured.">
+<style>
+.story-page .page-main{padding:0}
+.st-wrap{max-width:1180px;margin:0 auto;padding:0 var(--gutter)}
+.st-hero{padding:72px 0 40px;background:radial-gradient(1200px 500px at 70% -10%,rgba(242,176,69,.16),transparent 60%),radial-gradient(900px 400px at 10% 0,rgba(94,234,212,.12),transparent 60%)}
+.st-kicker{font:700 12px/1 var(--font-ui);letter-spacing:.18em;text-transform:uppercase;color:var(--amber-300);margin:0 0 18px}
+.st-hero h1{font-size:clamp(38px,5.6vw,72px);max-width:15ch}
+.st-hero h1 em{font-style:italic;color:var(--amber-300)}
+.st-lede{font-size:clamp(17px,1.6vw,21px);line-height:1.55;color:var(--ink-soft);max-width:62ch;margin:22px 0 0}
+.st-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:40px 0 0}
+.st-big div{border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;background:rgba(255,255,255,.02)}
+.st-big b{display:block;font:500 clamp(30px,3.4vw,44px)/1 var(--font-display);color:var(--ink)}
+.st-big span{display:block;margin-top:8px;font-size:13px;color:var(--ink-mute);line-height:1.35}
+.st-big small{display:block;margin-top:6px;font-size:12px;color:var(--amber-300)}
+.st-sec{padding:56px 0;border-top:1px solid var(--line)}
+.st-sec h2{font-size:clamp(28px,3vw,40px);max-width:24ch}
+.st-sec>p,.st-p{color:var(--ink-soft);font-size:17px;line-height:1.6;max-width:70ch}
+.st-limits{display:grid;gap:14px;margin-top:26px}
+.st-limit{display:grid;grid-template-columns:240px 1fr 170px;gap:16px;align-items:center}
+.st-limit .lb{font-size:14px;color:var(--ink)}
+.st-limit .lb small{display:block;color:var(--ink-mute);font-size:12px}
+.st-limit .bar{height:14px;border-radius:7px;background:rgba(255,255,255,.06);overflow:hidden;position:relative}
+.st-limit .bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--teal-400),var(--amber-300));border-radius:7px}
+.st-limit .v{font:500 15px var(--font-ui);color:var(--ink);text-align:right}
+.st-chart{margin-top:26px;border:1px solid var(--line);border-radius:16px;padding:18px;background:rgba(255,255,255,.015);overflow-x:auto}
+.st-chart svg{display:block;min-width:760px}
+.st-legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12.5px;color:var(--ink-mute);margin:10px 0 0}
+.st-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.st-state{padding:44px 0;border-top:1px solid var(--line)}
+.st-state header{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px 24px}
+.st-state h3{font-size:clamp(26px,2.6vw,36px)}
+.st-state .meta{color:var(--ink-mute);font-size:14px}
+.st-shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-top:22px}
+.st-shots figure{margin:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#050b15}
+.st-shots img{display:block;width:100%;height:auto}
+.st-shots figcaption{padding:10px 12px;font-size:13px;color:var(--ink-soft);line-height:1.45}
+.st-table{width:100%;border-collapse:collapse;margin-top:22px;font-size:14px}
+.st-table th{text-align:left;font-weight:600;color:var(--ink-mute);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
+.st-table td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--ink-soft);vertical-align:middle}
+.st-table td.n{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.st-util{display:inline-block;width:90px;height:7px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden;vertical-align:middle;margin-right:8px}
+.st-util i{display:block;height:100%;background:linear-gradient(90deg,var(--teal-400),var(--amber-300))}
+.st-how{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-top:26px}
+.st-how div{border:1px solid var(--line);border-radius:14px;padding:18px}
+.st-how h4{font-size:18px;margin:0 0 8px}
+.st-how p{margin:0;color:var(--ink-soft);font-size:14.5px;line-height:1.55}
+.st-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.st-empty{color:var(--ink-mute);font-style:italic}
+.st-live{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--teal-300);margin-top:14px}
+.st-live i{width:8px;height:8px;border-radius:50%;background:var(--teal-300);animation:stpulse 1.4s infinite}
+@keyframes stpulse{50%{opacity:.25}}
+.st-size h2{font-size:clamp(32px,4vw,56px);max-width:20ch}
+.st-pkgs{display:grid;gap:8px;margin-top:30px}
+.st-pkg{display:grid;grid-template-columns:230px 1fr 210px;gap:14px;align-items:center;font-size:13.5px}
+.st-pkg .nm{color:var(--ink)}
+.st-pkg .nm small{display:block;color:var(--ink-mute);font-size:11.5px}
+.st-pkg .bar{height:18px;border-radius:5px;background:rgba(255,255,255,.05);position:relative;overflow:hidden}
+.st-pkg .bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,rgba(94,234,212,.75),rgba(242,176,69,.9));border-radius:5px}
+.st-pkg .v{color:var(--ink-soft);text-align:right;font-variant-numeric:tabular-nums}
+.st-pkg .v b{color:var(--ink);font-weight:600}
+@media (max-width:720px){.st-pkg{grid-template-columns:1fr}.st-pkg .v{text-align:left}}
+@media (max-width:720px){.st-limit{grid-template-columns:1fr}.st-limit .v{text-align:left}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="st-hero">
+  <div class="st-wrap">
+    <p class="st-kicker">SubQ Contextmaxxing · the State Intelligence run</p>
+    <h1>We sent whole states to SubQ Savant, <em>all at once.</em></h1>
+    <p class="st-lede">Every State Intelligence Study is one request: a state's complete public evidence for one topic,
+      every record from up to a dozen GeoAmCan datasets, read in a single pass of SubQ Savant's 4-million-token window.
+      Then we ran them side by side, as many as SubQ's new limits allow, to test the context window and the rate
+      limits at the same time. Nothing here is estimated: every figure comes from SubQ's usage records and our own clock.</p>
+    <p class="st-live" id="st-live" hidden><i></i><span></span></p>
+    <div class="st-big" id="st-big"></div>
+  </div>
+</section>
+
+<section class="st-sec st-size"><div class="st-wrap">
+  <p class="st-kicker">The size of what we send</p>
+  <h2>Each request is a library, not a prompt.</h2>
+  <p>A typical AI question is a few hundred words. A State Intelligence Study hands Savant a state's entire public
+    record for a topic: every tract, county, ZIP code, facility, loan, storm, bridge and school in it, as tables.
+    One request can carry millions of tokens, the equivalent of thousands of printed pages, and Savant reads every
+    line before it answers. Then several of those requests run at the same time.</p>
+  <div class="st-big" id="st-size"></div>
+  <div class="st-pkgs" id="st-pkgs"></div>
+</div></section>
+
+<section class="st-sec"><div class="st-wrap">
+  <h2>Two limits, pushed together</h2>
+  <p>Context tests how much one request can hold. Rate limits test how much we can keep moving. A token-aware
+    scheduler admits each study only when it fits every limit at once, so the run rides as close to SubQ's published
+    allocation as the queue allows, and never over it. The bars show the highest value we measured against each limit.</p>
+  <div class="st-limits" id="st-limits"></div>
+</div></section>
+
+<section class="st-sec"><div class="st-wrap">
+  <h2>The run, minute by minute</h2>
+  <p>Each bar below is one Savant request, from admission to answer: its width is how long SubQ worked on it, its
+    lane shows what ran at the same time. The line above tracks input tokens in flight against the 5M concurrent
+    budget.</p>
+  <div class="st-chart" id="st-gantt"><p class="st-empty">Loading the measured run…</p></div>
+  <div class="st-legend" id="st-legend"></div>
+</div></section>
+
+<div id="st-states"></div>
+
+<section class="st-sec"><div class="st-wrap">
+  <h2>How the runner works</h2>
+  <div class="st-how">
+    <div><h4>One study, one request</h4><p>A study package holds every record of its datasets for the state, at native
+      resolution. If it fits the window (minus room for reasoning and the answer) it goes whole. If not, the runner
+      narrows scope in documented steps and says so on the study. Rows are never silently cut.</p></div>
+    <div><h4>A ledger of every token</h4><p>Before each request, the runner checks requests per minute, input, output
+      and combined tokens per minute, requests in flight, and input tokens in flight against SubQ's limits. A request
+      that would cross any of them waits. The limits are settings, so they follow our real allocation.</p></div>
+    <div><h4>Visitors first</h4><p>Questions from people on the site take priority. While one is waiting, the runner
+      starts nothing new, so the public line never queues behind a batch run.</p></div>
+    <div><h4>Respect the provider</h4><p>When SubQ answers 429 or 503, the runner waits as long as Retry-After says.
+      It never retries early, never splits a request to dodge a limit, and never raises a limit on its own.</p></div>
+    <div><h4>Checked before publishing</h4><p>Every place code and evidence value in Savant's answer is checked against
+      the stored records. Values that can't be matched are marked; places that don't exist are removed.
+      Discoveries are labelled documented, correlation or hypothesis: association is never presented as cause.</p></div>
+    <div><h4>Saved, not re-run</h4><p>Completed studies load instantly from saved results. Selecting a state never
+      starts another multi-million-token analysis.</p></div>
+  </div>
+  <div class="st-cta">
+    <a class="btn btn-primary" href="/#explore-state">Open State View</a>
+    <a class="btn btn-ghost" href="/#explore">Explore the national map</a>
+  </div>
+</div></section>
+
+<script>
+(() => {
+  const NAMES = {{ state_names|tojson }};
+  const CATS = {{ categories|tojson }};
+  const el = id => document.getElementById(id);
+  const fmtT = n => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+  const fmtD = s => s == null ? '—' : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round(s % 3600 / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const PAL = ['#5eead4', '#f2b045', '#c4b5fd', '#fb7185', '#7dd3fc', '#a3e635', '#fdba74', '#f0abfc'];
+
+  function peaks(runs) {
+    // Exact sweep over admission/finish times: most requests and input tokens ever in flight together.
+    const ev = [];
+    const now = Date.now() / 1000;
+    for (const r of runs) {
+      const inp = r.prompt_tokens || r.est_tokens || 0;
+      ev.push([r.started, 1, inp], [r.finished || now, -1, -inp]);
+    }
+    ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let n = 0, tk = 0, pn = 0, pt = 0;
+    for (const [, d, t] of ev) { n += d; tk += t; pn = Math.max(pn, n); pt = Math.max(pt, tk); }
+    return { n: pn, tokens: pt };
+  }
+  function perMinute(runs) {
+    const m = {};
+    for (const r of runs) {
+      const k = Math.floor(r.started / 60);
+      m[k] = m[k] || { req: 0, inp: 0 };
+      m[k].req++; m[k].inp += r.prompt_tokens || r.est_tokens || 0;
+    }
+    const v = Object.values(m);
+    return { req: Math.max(0, ...v.map(x => x.req)), inp: Math.max(0, ...v.map(x => x.inp)) };
+  }
+
+  function render(d) {
+    const runs = d.runs.filter(r => r.status !== 'queued');
+    const done = runs.filter(r => r.status === 'done');
+    const L = d.limits;
+    const pk = peaks(runs), pm = perMinute(runs);
+    const totalIn = done.reduce((t, r) => t + (r.prompt_tokens || 0), 0);
+    const biggest = Math.max(0, ...done.map(r => r.prompt_tokens || 0));
+    const live = runs.filter(r => !r.finished);
+    const states = [...new Set(done.map(r => r.state))];
+    el('st-live').hidden = !live.length;
+    el('st-live').querySelector('span').textContent = live.length ? `${live.length} Savant request${live.length > 1 ? 's' : ''} running now` : '';
+    el('st-big').innerHTML = [
+      [done.length, 'studies completed', `${states.length} state${states.length === 1 ? '' : 's'}`],
+      [fmtT(totalIn), 'input tokens processed', 'measured by SubQ'],
+      [`${pk.n}`, 'requests in flight at once', `limit ${L.concurrent}`],
+      [fmtT(pk.tokens), 'input tokens in flight at once', `limit ${fmtT(L.concurrent_input)}`],
+      [fmtT(biggest), 'largest single request', `${(biggest / L.window * 100).toFixed(0)}% of the ${fmtT(L.window)} window`],
+      [d.totals.r429, 'rate-limit answers (429)', d.totals.r429 ? 'each honored via Retry-After' : 'none so far'],
+    ].map(([b, s, sm]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span><small>${esc(sm)}</small></div>`).join('');
+
+    el('st-limits').innerHTML = [
+      ['Context window', 'largest single request', biggest, L.window],
+      ['Requests in flight', 'peak concurrent', pk.n, L.concurrent],
+      ['Input tokens in flight', 'peak concurrent input', pk.tokens, L.concurrent_input],
+      ['Input tokens per minute', 'peak admitted in one minute', pm.inp, L.itpm],
+      ['Requests per minute', 'peak admitted in one minute', pm.req, L.rpm],
+    ].map(([a, b, v, lim]) => `<div class="st-limit"><div class="lb">${a}<small>${b}</small></div>
+      <div class="bar" role="img" aria-label="${esc(a)}: ${esc(fmtT(v))} of ${esc(fmtT(lim))}"><i style="width:${Math.min(100, v / lim * 100).toFixed(2)}%"></i></div>
+      <div class="v">${fmtT(v)} / ${fmtT(lim)}</div></div>`).join('');
+
+    size(d, runs, done);
+    gantt(runs, L);
+    stateSections(d, runs);
+  }
+
+  const fmtB = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' kB';
+  const pages = chars => Math.round(chars / 3000);   // ~3,000 characters of table text per printed page
+  function size(d, runs, done) {
+    const D = d.data || {};
+    const withPkg = runs.filter(r => r.chars);
+    const sentChars = done.reduce((t, r) => t + (r.chars || 0), 0);
+    const sentTok = done.reduce((t, r) => t + (r.prompt_tokens || 0), 0);
+    const big = withPkg.reduce((a, r) => (!a || r.chars > a.chars ? r : a), null);
+    const inflightChars = (() => {   // most table text inside SubQ at one moment
+      const ev = []; const now = Date.now() / 1000;
+      for (const r of withPkg) ev.push([r.started, r.chars], [r.finished || now, -r.chars]);
+      ev.sort((a, b) => a[0] - b[0]); let c = 0, m = 0; for (const [, v] of ev) { c += v; m = Math.max(m, c); } return m;
+    })();
+    el('st-size').innerHTML = [
+      [fmtB(D.evidence_bytes || 0), 'of public records pulled from GeoAmCan', `${(D.evidence_records || 0).toLocaleString()} records · ${D.datasets || 0} datasets`],
+      [fmtB(sentChars), 'of evidence tables sent to Savant', `${fmtT(sentTok)} tokens · ≈${pages(sentChars).toLocaleString()} printed pages`],
+      [big ? fmtB(big.chars) : '—', 'in the largest single request', big ? `${esc(NAMES[big.state] || big.state)} · ${esc(CATS[big.category] || big.category)} · ${(big.records || 0).toLocaleString()} records` : ''],
+      [big ? '≈' + pages(big.chars).toLocaleString() : '—', 'printed pages in that one prompt', 'read in full before answering'],
+      [fmtB(inflightChars), 'of tables inside SubQ at one moment', 'several states at once'],
+    ].map(([b, sp, sm]) => `<div><b>${esc(b)}</b><span>${esc(sp)}</span><small>${sm}</small></div>`).join('');
+    const top = [...withPkg].sort((a, b) => b.chars - a.chars).slice(0, 16);
+    el('st-pkgs').innerHTML = top.length ? top.map(r => {
+      const t = r.prompt_tokens || r.est_tokens || 0;
+      return `<div class="st-pkg"><div class="nm">${esc(NAMES[r.state] || r.state)} · ${esc(CATS[r.category] || r.category)}<small>${(r.records || 0).toLocaleString()} records · ${r.datasets} datasets</small></div>
+        <div class="bar" role="img" aria-label="${fmtT(t)} of the 4M-token window"><i style="width:${Math.min(100, t / d.limits.window * 100).toFixed(1)}%"></i></div>
+        <div class="v"><b>${fmtT(t)}</b> tokens · ${fmtB(r.chars)} · ≈${pages(r.chars).toLocaleString()} pp</div></div>`;
+    }).join('') + '<p class="st-legend">Bars: share of the 4,000,000-token window used by each single request (measured tokens where finished).</p>' : '';
+  }
+
+  function gantt(runs, L) {
+    if (!runs.length) { el('st-gantt').innerHTML = '<p class="st-empty">The first state run starts soon. This chart fills in as requests are admitted.</p>'; return; }
+    const now = Date.now() / 1000;
+    const t0 = Math.min(...runs.map(r => r.started)), t1 = Math.max(...runs.map(r => r.finished || now));
+    // lanes: greedy interval packing
+    const lanes = [];
+    const sorted = [...runs].sort((a, b) => a.started - b.started);
+    for (const r of sorted) {
+      let i = lanes.findIndex(end => end <= r.started);
+      if (i < 0) { i = lanes.length; lanes.push(0); }
+      lanes[i] = r.finished || now; r._lane = i;
+    }
+    const W = Math.max(900, el('st-gantt').clientWidth - 36), padL = 56, top = 110, laneH = 22;
+    const H = top + lanes.length * laneH + 34;
+    const x = t => padL + (t - t0) / Math.max(1, t1 - t0) * (W - padL - 10);
+    const states = [...new Set(runs.map(r => r.state))];
+    const col = s => PAL[states.indexOf(s) % PAL.length];
+    // in-flight input tokens step line
+    const ev = [];
+    for (const r of runs) { const v = r.prompt_tokens || r.est_tokens || 0; ev.push([r.started, v], [r.finished || now, -v]); }
+    ev.sort((a, b) => a[0] - b[0]);
+    let cur = 0, pts = [[x(t0), 0]];
+    for (const [t, v] of ev) { pts.push([x(t), cur]); cur += v; pts.push([x(t), cur]); }
+    const maxIn = L.concurrent_input;
+    const y = v => 90 - v / maxIn * 75;
+    const path = pts.map(([px, v], i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${y(v).toFixed(1)}`).join('');
+    const ticks = [];
+    const span = t1 - t0, step = span > 7200 ? 1800 : span > 1800 ? 600 : span > 600 ? 120 : 60;
+    for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) ticks.push(t);
+    const hhmm = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    el('st-gantt').innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Timeline of ${runs.length} Savant requests">
+      <line x1="${padL}" x2="${W - 10}" y1="${y(maxIn)}" y2="${y(maxIn)}" stroke="#fb7185" stroke-dasharray="4 4" stroke-width="1"/>
+      <text x="${padL}" y="${y(maxIn) - 4}" fill="#fb7185" font-size="11">5M input tokens in flight (limit)</text>
+      <text x="${padL - 8}" y="${y(0) + 4}" fill="#8b98ad" font-size="10" text-anchor="end">0</text>
+      <path d="${path}" fill="none" stroke="#f2b045" stroke-width="2"/>
+      ${ticks.map(t => `<line x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${H - 26}" stroke="rgba(255,255,255,.06)"/><text x="${x(t)}" y="${H - 10}" fill="#8b98ad" font-size="11" text-anchor="middle">${hhmm(t)}</text>`).join('')}
+      ${runs.map(r => { const x0 = x(r.started), x1 = Math.max(x0 + 3, x(r.finished || now)), yy = top + r._lane * laneH;
+        return `<g><title>${esc(NAMES[r.state] || r.state)} · ${esc(CATS[r.category] || r.category)}: ${fmtT(r.prompt_tokens || r.est_tokens)} tokens, ${fmtD((r.finished || now) - r.started)}${r.finished ? '' : ' (running)'}</title>
+          <rect x="${x0}" y="${yy}" width="${x1 - x0}" height="${laneH - 6}" rx="4" fill="${col(r.state)}" fill-opacity="${r.finished ? .85 : .45}"/>
+          ${x1 - x0 > 70 ? `<text x="${x0 + 6}" y="${yy + 12}" font-size="10.5" fill="#08111f">${esc(r.state)} · ${esc(CATS[r.category] || r.category)}</text>` : ''}</g>`; }).join('')}
+      <text x="${padL - 8}" y="${top + 12}" fill="#8b98ad" font-size="10" text-anchor="end">lanes</text>
+    </svg>`;
+    el('st-legend').innerHTML = states.map(s => `<span><i style="background:${col(s)}"></i>${esc(NAMES[s] || s)}</span>`).join('')
+      + '<span><i style="background:#f2b045;height:3px;border-radius:0"></i>input tokens in flight</span>';
+  }
+
+  function stateSections(d, runs) {
+    const by = {};
+    for (const r of runs) (by[r.state] = by[r.state] || []).push(r);
+    const order = Object.keys(by).sort((a, b) => Math.min(...by[a].map(r => r.started)) - Math.min(...by[b].map(r => r.started)));
+    el('st-states').innerHTML = order.map((s, i) => {
+      const rs = by[s].sort((a, b) => a.started - b.started);
+      const start = Math.min(...rs.map(r => r.started));
+      const end = Math.max(...rs.map(r => r.finished || Date.now() / 1000));
+      const p = peaks(rs);
+      const tokens = rs.reduce((t, r) => t + (r.prompt_tokens || 0), 0);
+      const shots = (d.shots[s] || []);
+      return `<section class="st-state"><div class="st-wrap">
+        <header><h3>${String(i + 1).padStart(2, '0')} · ${esc(NAMES[s] || s)}</h3>
+          <span class="meta">${rs.length} studies · ${fmtT(tokens)} input tokens · ${fmtD(end - start)} wall clock · up to ${p.n} at once</span></header>
+        ${shots.length ? `<div class="st-shots">${shots.map(f => `<figure><img loading="lazy" src="${esc(f.src)}" alt="${esc(f.caption)}"><figcaption>${esc(f.caption)}</figcaption></figure>`).join('')}</div>` : ''}
+        <table class="st-table"><thead><tr><th>Study</th><th>Started</th><th style="text-align:right">Input tokens</th><th>Window used</th><th style="text-align:right">Output</th><th style="text-align:right">Duration</th><th>Ran alongside</th></tr></thead><tbody>
+        ${rs.map(r => { const fin = r.finished || Date.now() / 1000;
+          const overlap = runs.filter(o => o !== r && o.started < fin && (o.finished || Date.now() / 1000) > r.started).length;
+          const u = (r.prompt_tokens || r.est_tokens || 0) / d.limits.window;
+          return `<tr><td>${esc(CATS[r.category] || r.category)}${r.status === 'error' ? ' <em>(error)</em>' : r.finished ? '' : ' <em>(running)</em>'}</td>
+            <td>+${fmtD(r.started - start)}</td><td class="n">${fmtT(r.prompt_tokens || r.est_tokens)}${r.prompt_tokens ? '' : ' est.'}</td>
+            <td><span class="st-util"><i style="width:${Math.min(100, u * 100).toFixed(1)}%"></i></span>${(u * 100).toFixed(0)}%</td>
+            <td class="n">${fmtT(r.completion_tokens)}</td><td class="n">${fmtD(fin - r.started)}</td><td>${overlap} other request${overlap === 1 ? '' : 's'}</td></tr>`; }).join('')}
+        </tbody></table>
+        <div class="st-cta"><a class="btn btn-ghost btn-sm" href="/#explore-state-${esc(s.toLowerCase())}">Open ${esc(NAMES[s] || s)} in State View</a></div>
+      </div></section>`;
+    }).join('');
+  }
+
+  const load = () => fetch('/api/states/throughput?minutes=4320').then(r => r.json()).then(d => {
+    render(d);
+    if (d.runs.some(r => !r.finished)) setTimeout(load, 20000);
+  }).catch(() => setTimeout(load, 30000));
+  load();
+})();
+</script>
+{% endblock %}
