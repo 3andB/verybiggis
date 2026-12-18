@@ -181,7 +181,7 @@ def write_script(facts, log=print, note=None, words=(MIN_WORDS, MAX_WORDS)):
         ok, bad = _numbers_ok(script, facts)
         if ok and _SPELLED.search(script):
             ok, bad = False, _SPELLED.search(script).group(0) + " (write numbers as digits)"
-        if lo - 2 <= n <= hi + 2 and ok:
+        if lo - 6 <= n <= hi + 6 and ok:   # loose: the recorded length is checked after speaking
             return script, usage, model
         last = f"{n} words" + (f", unsupported number {bad!r}" if not ok else "")
         msgs.append({"role": "assistant", "content": json.dumps(out)})
@@ -226,10 +226,18 @@ def narrate(kind, ident, facts, *, force=False, log=print):
         return "exists"
     # The recording itself must run 20-25 s; figures read slowly, so measure and rewrite if it misses.
     note, bounds = None, (MIN_WORDS, MAX_WORDS)
+    best = None   # (distance from 22.5 s, script, usage, model, n): if no take lands in 20-25 s, keep the closest
     for attempt in range(3):
-        script, usage, model = write_script(facts, log, note, bounds)
-        n = speak(script, mp3)
+        try:
+            script, usage, model = write_script(facts, log, note, bounds)
+        except SubQError:
+            if best:
+                break
+            raise
+        n = speak(script, mp3.with_suffix(f".take{attempt}.mp3"))
         secs = mp3_seconds(n)
+        if not best or abs(secs - 22.5) < best[0]:
+            best = (abs(secs - 22.5), script, usage, model, n, attempt)
         if 19.5 <= secs <= 25.5:
             break
         words = _words(script)
@@ -238,6 +246,10 @@ def narrate(kind, ident, facts, *, force=False, log=print):
                 f"lands between 20 and 25 seconds.")
         bounds = (target - 3, target + 3)
         log(f"  {kind} {ident}: {secs:.1f}s, rewriting toward {target} words")
+    _, script, usage, model, n, take = best
+    os.replace(mp3.with_suffix(f".take{take}.mp3"), mp3)
+    for t in range(3):
+        mp3.with_suffix(f".take{t}.mp3").unlink(missing_ok=True)
     vid, vname = voice()
     info = {"kind": kind, "id": str(ident), "script": script, "words": _words(script), "seconds": mp3_seconds(n),
             "voice": vname, "voice_id": vid, "script_model": model,
