@@ -12,6 +12,7 @@ VeryBigGIS is a geographic intelligence application. A question about American c
 - Live map and analyses: **https://verybiggis.com/#explore**
 - Study library (National and State tabs): **https://verybiggis.com/#studies**
 - State View, e.g. Idaho: **https://verybiggis.com/#explore-state-id**
+- Library with a live map of every state's study progress: **https://verybiggis.com/#library-state**
 - The story of the state run (timings, concurrency, screenshots): **https://verybiggis.com/subq-runner**
 - How it works: **https://verybiggis.com/#how**
 
@@ -96,23 +97,25 @@ State studies go deeper than a filtered national map. Each state gets eight stud
 2. **One package per study** (`state_context.py`). Every row of every dataset in the study, as text tables with a provenance header naming each source and release. If a package would not fit one request, its scope is narrowed in documented steps (coarser geography, latest period only, then dropping complementary datasets) and the study records exactly what was narrowed. Records are never silently truncated.
 3. **One request to SubQ Savant** (`state_runner.py`, `research.py`). The package goes to `subq-savant-1.4` in a single long-context request: no retrieval, sampling or intermediate summaries. Savant returns structured discoveries, each labelled *documented*, *correlation* or *hypothesis*, with the counties and tracts involved, supporting evidence, stand-out facts and chart data.
 4. **Validation before publishing.** Geographic identifiers are checked against the state's real counties and tracts; cited values are matched against the stored records; places outside the state, unverifiable discoveries and failing chart rows are removed, and the counts are published with the study.
-5. **Saved and replayed.** Completed studies load instantly from saved results. The map replays each study finding by finding, a narrator introduces it with one discovery SubQ made, and the state chat answers from that state's evidence.
+5. **Saved and replayed.** Completed studies load instantly from saved results; each map layer has its own colour scale so layers are never confused. The map replays each study finding by finding, a narrator introduces it with one discovery SubQ made, and the state chat answers from that state's evidence.
 
 ![The SubQ window for one Idaho study: measured tokens, the package, scheduling, validation](docs/images/state-subq-popup.webp)
 
-**Measured results (production database, 2026-12-18)**
+**Measured results (production database, 2026-12-18, at publication)**
 
 | Statistic | Value |
 |---|---|
-| Completed state studies | 128, across 30 states |
-| Input tokens read by Savant for state studies | 235,431,936 |
+| Completed state studies | 139, across 31 states (183 more queued and still running after publication) |
+| Input tokens read by Savant for state studies | 239,756,821 |
 | Largest single state request | 4,063,541 tokens (California healthcare, 32,017 records, 8 datasets) |
-| Median state request | 1,867,439 tokens |
+| Median state request | 1,725,568 tokens |
 | State studies over 1M / 2M / 3M tokens | 94 / 56 / 17 |
 | Studies that sent their complete package | 65 (the rest were narrowed and say so) |
-| Evidence records analysed in state studies | 3,450,600 |
+| Evidence records analysed in state studies | 3,509,842 |
 | Median run time, request to validated answer | about 6 minutes |
 | National studies | 62, reading 203,934,450 tokens (largest 3,820,868) |
+| Combined | 201 studies, about 443.7 million input tokens read by SubQ Savant |
+| Recorded narrations | 362 voice-overs (one per completed study), each 18–28 seconds, ending on a discovery SubQ made |
 
 These figures update as the run continues; the live numbers are on https://verybiggis.com/subq-runner.
 

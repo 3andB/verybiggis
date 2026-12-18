@@ -6,7 +6,7 @@
 // verified public statistics and are labeled as illustrative everywhere they appear.
 
 import { METROS, REGIONS, STATES } from './geography.js';
-import { METRICS, TOPICS } from './topics.js';
+import { METRICS, TOPICS, rampFor } from './topics.js';
 import { clamp, norm, km, hash01, rng } from '../lib/util.js';
 
 const bump = (c, lon, lat, sigma) => { const d = km(c.lon, c.lat, lon, lat); return Math.exp(-((d / sigma) ** 2)); };
@@ -369,7 +369,7 @@ export function applyRealData(model, layers, facilities) {
   }
   for (const [id, def] of Object.entries(layers.metrics)) {
     if (!have(id)) continue; // not built yet: keep the illustrative definition
-    METRICS[id] = { ...(METRICS[id] || {}), ...def, real: true, vintage: layers.built_at,
+    METRICS[id] = { ...(METRICS[id] || {}), ...def, ramp: rampFor(id, def.ramp), real: true, vintage: layers.built_at,
       about: ABOUT_REAL[id] || METRICS[id]?.about, timeline: TIMELINE[id] || { kind: 'single' } };
     model.domains[id] = quantiles(model.counties.map(c => c.m[id]), METRICS[id].log);
   }

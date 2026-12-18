@@ -27,6 +27,7 @@ export const app = createStore({
   layers: { choropleth: true, extrude: false, heatmap: false, facilities: false, boundaries: true, terrain: false, plants: true, envsites: true, labels: true, pulse: false },
   level: 'national',
   view: 'national',        // 'national' | 'state' (left-column switch)
+  libraryScope: 'national', libraryState: null,   // Study library tab and chosen state
   stateFips: null,         // selected state in State View ('16' = Idaho)
   stateStatus: null,       // {fips: {completed, total}} from /api/states
   stateDetail: null,       // /api/states/<st> for the chosen state (same shape as publicStatus + studies/evidence)
