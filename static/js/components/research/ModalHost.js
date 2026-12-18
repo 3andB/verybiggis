@@ -6,6 +6,8 @@ import { Modal, Button } from '../ui/controls.js';
 import { TransparencyPanel, ContextComparison } from './Transparency.js';
 import { CompareView } from '../profile/Compare.js';
 import { SubQShowcase, FactsView } from './SubQShowcase.js';
+import { StateSubQ } from '../state/StateSubQ.js';
+import { STATES } from '../../data/geography.js';
 import { reportMarkdown } from '../../state/actions.js';
 import { copyText } from '../../lib/util.js';
 
@@ -42,6 +44,9 @@ export function ModalHost() {
   }
   if (kind === 'subq') return html`<${Modal} title="SubQ Savant · public analyses" onClose=${closeModal} xl>
     <${SubQShowcase} tab=${data?.tab} id=${data?.id} />
+  </${Modal}>`;
+  if (kind === 'stateSubq') return html`<${Modal} title=${`SubQ Savant · ${STATES[data.fips][0]} State Intelligence Studies`} onClose=${closeModal} xl>
+    <${StateSubQ} fips=${data.fips} sid=${data.sid} />
   </${Modal}>`;
   if (kind === 'facts') return html`<${Modal} title="Stand-out facts" onClose=${closeModal} xl>
     <${FactsView} />

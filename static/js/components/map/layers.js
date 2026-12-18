@@ -3,7 +3,7 @@
 import { value, normalized, population, FACILITY_TYPES } from '../../data/model.js';
 import { METRICS, RAMPS } from '../../data/topics.js';
 import { ramp, clamp } from '../../lib/util.js';
-import { STATES, METROS } from '../../data/geography.js';
+import { STATES, METROS, CAPITALS } from '../../data/geography.js';
 import { bivarColor } from './bivariate.js';
 
 // No attribute transitions on counties: deck.gl blends colours per vertex, and when the vertex layout changes
@@ -46,7 +46,7 @@ export function metricColor(model, metric, year) {
   };
 }
 
-export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, bivar, reveal = 1, id = 'counties', elevationScale = 1, fade = 1, shade = 1 }) {
+export function countyLayer({ geo, model, metric, year, extrude, highlights, selected, compare, dimOthers, focusState, bivar, reveal = 1, id = 'counties', elevationScale = 1, fade = 1, shade = 1 }) {
   const base = bivar ? bivarColor(model, bivar.x, bivar.y, year) : metricColor(model, metric, year);
   // "Data shading opacity": flat shading really is see-through; 3D columns stay solid (translucent walls look broken)
   // and are instead blended toward the land colour, which reads as the same fade.
@@ -61,6 +61,8 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     getFillColor: f => {
       const c = model.byFips.get(f.id); if (!c) return [0, 0, 0, 0];
       const col = color(c);
+      // State View: counties outside the chosen state recede to a quiet backdrop.
+      if (focusState && !f.id.startsWith(focusState)) return extrude ? [22, 32, 48, 255] : [col[0] * 0.3, col[1] * 0.3, col[2] * 0.36, 70];
       if (f.id === selected) return [242, 176, 69, 255];
       // In 3D every colour is opaque: translucent columns show each other's side walls and shimmer as the camera moves.
       if (reveal < 1 && normalized(model, c, bivar ? bivar.x : metric, year) > reveal) return extrude ? [20, 26, 37, 255] : [24, 30, 42, 110]; // not yet revealed
@@ -76,7 +78,7 @@ export function countyLayer({ geo, model, metric, year, extrude, highlights, sel
     },
     elevationScale,
     material: { ambient: 0.5, diffuse: 0.7, shininess: 40, specularColor: [110, 140, 150] },
-    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, bivar?.x, bivar?.y, reveal, !!extrude, k], getElevation: [metric, year, highlights] },
+    updateTriggers: { getFillColor: [metric, year, highlights, selected, compare, dimOthers, focusState, bivar?.x, bivar?.y, reveal, !!extrude, k], getElevation: [metric, year, highlights] },
   });
 }
 
@@ -170,6 +172,18 @@ export function outlineLayer({ geo, fips, color = [242, 176, 69], width = 2.2, i
 }
 
 
+// State View: a golden highlight around the state being studied: a soft glow under a crisp gold line.
+const stateCache = { fips: null, data: [] };
+export function stateOutlineLayer({ geo, fips }) {
+  if (stateCache.fips !== fips) Object.assign(stateCache, { fips, data: geo.statesFC.features.filter(f => f.id === fips) });
+  const data = stateCache.data;
+  const line = (id, width, color) => new deck.GeoJsonLayer({
+    id, data, stroked: true, filled: false, lineWidthUnits: 'pixels', getLineWidth: width,
+    getLineColor: color, lineJointRounded: true, lineCapRounded: true, parameters: ON_TOP,
+  });
+  return [line('state-glow', 12, [255, 196, 87, 60]), line('state-glow-2', 6, [255, 200, 96, 110]), line('state-outline', 2.4, [255, 210, 120, 255])];
+}
+
 export function heatLayer({ model, year, metric }) {
   const key = `_heat_${metric}_${year}`;   // same array while the layer and year are unchanged: no re-aggregation
   const data = model[key] || (model[key] = model.counties.map(c => ({ position: [c.lon, c.lat], weight: population(c, year) * (metric && metric !== 'density' ? 0.4 + normalized(model, c, metric, year) : 1) })));
@@ -228,7 +242,18 @@ export function valueOf(model, fips, metric, year) { const c = model.byFips.get(
 // Map dressing: state names (and major cities when zoomed in), drawn above the columns.
 let stateLabelCache = null;
 const METROS_ALL = METROS.filter(m => m[3] >= 0.2), METROS_BIG = METROS.filter(m => m[3] >= 1);
-export function placeLabels({ geo, zoom }) {
+// Cities inside one state (State View hides neighbours' cities, e.g. Salt Lake City over Idaho).
+const inStateCache = new Map();
+function citiesIn(geo, fips) {
+  if (!inStateCache.has(fips)) {
+    const f = geo.statesFC.features.find(x => x.id === fips);
+    inStateCache.set(fips, f ? METROS.filter(m => d3.geoContains(f, [m[1], m[2]])) : []);
+  }
+  return inStateCache.get(fips);
+}
+// Capitals sit at ground level (z = 0) so a tilted camera never pulls the pin away from the city.
+const CAPITAL_LIST = Object.entries(CAPITALS).map(([fips, c]) => ({ fips, name: c[0], p: [c[1], c[2], 0] }));
+export function placeLabels({ geo, zoom, stateFips = null }) {
   if (!stateLabelCache) {
     stateLabelCache = geo.statesFC.features.filter(f => STATES[f.id]).map(f => {
       const c = d3.geoCentroid(f);
@@ -244,15 +269,31 @@ export function placeLabels({ geo, zoom }) {
     getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: ON_TOP, billboard: true,
     updateTriggers: { getSize: zoom, getColor: zoom },
   })];
-  if (zoom >= 4.6) {
+  const cities = stateFips ? citiesIn(geo, stateFips).filter(m => zoom > 6 || m[3] >= 0.2)
+    : (zoom > 6 ? METROS_ALL : METROS_BIG);
+  const caps = stateFips ? CAPITAL_LIST.filter(c => c.fips === stateFips) : zoom >= 4.6 ? CAPITAL_LIST : [];
+  const capCities = new Set(caps.map(c => c.name));
+  if (caps.length) {
     out.push(new deck.TextLayer({
-      id: 'city-labels', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000],
+      id: 'capital-pins', data: caps, getPosition: c => c.p, getText: () => '★', getSize: 15, sizeUnits: 'pixels', characterSet: LABEL_CHARS + '★',
+      getColor: [242, 176, 69, 255], fontFamily: 'system-ui, sans-serif', outlineWidth: 3, outlineColor: [6, 14, 28, 240],
+      getTextAnchor: 'middle', getAlignmentBaseline: 'center', parameters: ON_TOP, billboard: true,
+    }), new deck.TextLayer({
+      id: 'capital-labels', data: caps, getPosition: c => c.p, getText: c => c.name, getSize: 12.5, sizeUnits: 'pixels', characterSet: LABEL_CHARS,
+      getColor: [255, 226, 160, 240], fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 700, fontSettings: LABEL_FONT,
+      outlineWidth: 4, outlineColor: [6, 14, 28, 235], getPixelOffset: [0, -15], parameters: ON_TOP, billboard: true,
+    }));
+  }
+  const plain = cities.filter(m => !capCities.has(m[0]));   // a capital is drawn once, as the star
+  if (zoom >= 4.6 && plain.length) {
+    out.push(new deck.TextLayer({
+      id: 'city-labels', data: plain, getPosition: m => [m[1], m[2], 0],
       getText: m => m[0].split(/[-–,]/)[0], getSize: 11, sizeUnits: 'pixels', characterSet: LABEL_CHARS, getColor: [252, 236, 200, 215],
       fontFamily: 'Public Sans, system-ui, sans-serif', fontWeight: 500, fontSettings: LABEL_FONT,
       outlineWidth: 4, outlineColor: [6, 14, 28, 230], getPixelOffset: [0, -10], parameters: ON_TOP, billboard: true,
-      updateTriggers: { getText: zoom },
+      updateTriggers: { getText: [zoom, stateFips] },
     }), new deck.ScatterplotLayer({
-      id: 'city-dots', data: zoom > 6 ? METROS_ALL : METROS_BIG, getPosition: m => [m[1], m[2], 230000], getRadius: 2.6,
+      id: 'city-dots', data: plain, getPosition: m => [m[1], m[2], 0], getRadius: 2.6,
       radiusUnits: 'pixels', getFillColor: [252, 236, 200, 230], parameters: ON_TOP,
     }));
   }

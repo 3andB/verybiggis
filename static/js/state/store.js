@@ -26,6 +26,14 @@ export const app = createStore({
   year: 2024,
   layers: { choropleth: true, extrude: false, heatmap: false, facilities: false, boundaries: true, terrain: false, plants: true, envsites: true, labels: true, pulse: false },
   level: 'national',
+  view: 'national',        // 'national' | 'state' (left-column switch)
+  stateFips: null,         // selected state in State View ('16' = Idaho)
+  stateStatus: null,       // {fips: {completed, total}} from /api/states
+  stateDetail: null,       // /api/states/<st> for the chosen state (same shape as publicStatus + studies/evidence)
+  stateShow: null,         // {fips, playing}: floating camera + layer tour over the chosen state
+  stateSensing: false,     // the 'locating your state' pop-up is scanning
+  stateSensed: null, stateStudyOpen: null,
+  stateResp: null,   // the State View study last shown on the map (replay, fact or study row)       // {fips, how}: what it found (shown briefly)
   selected: null,          // fips of selected community
   compareWith: null,       // fips of comparison community
   comparePick: false,      // waiting for user to pick a 2nd community
@@ -77,3 +85,6 @@ export function toast(message, tone = 'info') {
 
 export function openModal(kind, data) { app.set({ modal: { kind, data } }); }
 export function closeModal() { app.set({ modal: null }); }
+
+// The status the map windows show: the chosen state's in State View, else the national public status.
+export const statusOf = s => (s.view === 'state' && s.stateFips ? (s.stateDetail?.fips === s.stateFips ? s.stateDetail : null) : s.publicStatus);

@@ -69,6 +69,8 @@ class ResearchRequest(db.Model):
     progress = db.Column(db.JSON)   # live phase / reasoning / partial answer of a running job (public)
     job = db.Column(db.JSON)        # what to run: public question + map context
     attempts = db.Column(db.Integer, default=0)
+    priority = db.Column(db.Integer, nullable=False, default=0)   # higher runs first (visitors 10, state studies 0)
+    started_at = db.Column(db.DateTime(timezone=True))             # when the SubQ request was admitted (rate ledger)
     ip_hash = db.Column(db.String(64), nullable=False, index=True)
     question = db.Column(db.Text, nullable=False)
     cache_key = db.Column(db.String(64), nullable=False, index=True)
@@ -103,3 +105,49 @@ class ContextExport(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     finished_at = db.Column(db.DateTime(timezone=True))
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
+# ---------------------------------------------------------------- state intelligence
+
+class StateEvidence(db.Model):
+    """One dataset's complete records for one state, streamed from GeoAmCan POST /v1/export (NDJSON).
+    `cursor` is the last checkpoint whose preceding records are fsynced to `path`; `complete` only after
+    a `complete` event whose records_committed matches the records written."""
+    __tablename__ = "state_evidence"
+
+    id = db.Column(db.Integer, primary_key=True)
+    state = db.Column(db.String(2), nullable=False, index=True)        # FIPS, e.g. "16"
+    dataset = db.Column(db.String(80), nullable=False)
+    request = db.Column(db.JSON, nullable=False)                       # the ExportInput sent
+    status = db.Column(db.String(20), nullable=False, default="new")  # new|streaming|complete|failed|unavailable
+    cursor = db.Column(db.Text)
+    records = db.Column(db.Integer, nullable=False, default=0)
+    bytes = db.Column(db.BigInteger, nullable=False, default=0)
+    path = db.Column(db.String(512))
+    sha256 = db.Column(db.String(64))
+    meta = db.Column(db.JSON)          # snapshot (release, fingerprint), metric_definitions, limitations, attribution
+    error = db.Column(db.Text)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at = db.Column(db.DateTime(timezone=True))
+
+    __table_args__ = (db.UniqueConstraint("state", "dataset", name="uq_state_evidence"),)
+
+
+class StateStudy(db.Model):
+    """One State Intelligence Study (state × category). Results are saved and served; never rerun on view."""
+    __tablename__ = "state_studies"
+
+    id = db.Column(db.Integer, primary_key=True)
+    state = db.Column(db.String(2), nullable=False, index=True)
+    category = db.Column(db.String(30), nullable=False)
+    part = db.Column(db.String(40), nullable=False, default="")       # "" = whole state; else a disclosed narrower scope
+    status = db.Column(db.String(20), nullable=False, default="pending")  # pending|processing|completed|unavailable|error
+    research_request_id = db.Column(db.Integer, db.ForeignKey("research_requests.id", ondelete="SET NULL"))
+    package = db.Column(db.JSON)       # sections, datasets, records, est tokens, narrowed[] (what was left out and why)
+    run = db.Column(db.JSON)           # measured: prompt/completion/reasoning tokens, utilization, duration, model, single_request
+    result = db.Column(db.JSON)        # validated findings for the UI
+    error = db.Column(db.Text)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at = db.Column(db.DateTime(timezone=True))
+
+    __table_args__ = (db.UniqueConstraint("state", "category", "part", name="uq_state_study"),)

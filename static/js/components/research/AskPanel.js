@@ -8,6 +8,8 @@ import { ResponseView } from './ResponseView.js';
 import { showFindings, pauseStory } from '../../state/actions.js';
 import { topicById } from '../../data/topics.js';
 import { SUGGESTIONS } from '../../pages/Home.js';
+import { STATES } from '../../data/geography.js';
+import { stateStarters } from '../../data/stateStudies.js';
 import { CONFIG } from '../../services/config.js';
 import { OWN_JOB_KEY } from './PublicStage.js';
 
@@ -95,14 +97,18 @@ export function AskPanel() {
 
   const submit = e => { e.preventDefault(); const v = q.trim(); if (!v || running) return; setQ(''); ask(v); };
   const t = topicById(topic);
-  const starters = t.questions ? [...t.questions, SUGGESTIONS[2]] : SUGGESTIONS;
+  const stateName = useApp(st => (st.view === 'state' && st.stateFips ? STATES[st.stateFips][0] : null));
+  const stateDetail = useApp(st => (st.view === 'state' ? st.stateDetail : null));
+  const stateFurther = (stateDetail?.studies || []).flatMap(x => x.further || []);
+  const starters = stateName ? [...stateFurther.slice(0, 1), ...stateStarters(stateName, topic)].slice(0, 3)
+    : t.questions ? [...t.questions, SUGGESTIONS[2]] : SUGGESTIONS;
 
   return html`<div class="ask-panel">
     <div class="ask-scroll thin-scroll" ref=${scroller}>
       ${convo.length === 0 && html`<div class="ask-empty">
         <${PoweredBy} variant="glass" />
-        <h3>What would you like to understand?</h3>
-        <p>Ask about any community or pattern in plain language. Findings appear here and on the map, with the evidence behind them.</p>
+        <h3>${stateName ? `What would you like to understand about ${stateName}?` : 'What would you like to understand?'}</h3>
+        <p>${stateName ? `Questions here are about ${stateName}; analyses read ${stateName}'s full data package.` : ''} Ask about any community or pattern in plain language. Findings appear here and on the map, with the evidence behind them.</p>
         <div class="ask-starters">
           ${starters.map(s => html`<button class="starter" onClick=${() => ask(s)}><span>${s}</span><${Icon} name="arrowR" size=${16} /></button>`)}
         </div>

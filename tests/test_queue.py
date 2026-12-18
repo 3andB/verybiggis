@@ -46,14 +46,43 @@ def jobs(monkeypatch):
         db.session.commit()
 
 
-def test_claims_fifo_one_at_a_time(jobs, monkeypatch):
+def test_big_requests_wait_for_token_capacity(jobs, monkeypatch):
+    """Two ~3.9M-token national analyses cannot share SubQ's 5M concurrent / per-minute input budget."""
     monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
-    a, b = jobs("queued"), jobs("queued")
+    a, b = jobs("queued", job={"est_tokens": 3_900_000}), jobs("queued", job={"est_tokens": 3_900_000})
     assert research._claim() == a
-    assert research._claim() is None                      # a is running: no second slot
-    db.session.execute(db.text("UPDATE research_requests SET status='done', finished_at=now() WHERE id=:i"), {"i": a})
+    assert research._claim() is None                      # concurrent input tokens: 3.9M + 3.9M > 5M
+    db.session.execute(db.text("UPDATE research_requests SET status='done', finished_at=now(), prompt_tokens=3900000 "
+                               "WHERE id=:i"), {"i": a})
+    db.session.commit()
+    assert research._claim() is None                      # input tokens per minute: a started < 60 s ago
+    db.session.execute(db.text("UPDATE research_requests SET started_at=now() - interval '61 seconds' WHERE id=:i"),
+                       {"i": a})
     db.session.commit()
     assert research._claim() == b
+
+
+def test_small_requests_run_concurrently_up_to_limits(jobs, monkeypatch):
+    monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
+    monkeypatch.setenv("SUBQ_MAX_CONCURRENT", "3")
+    ids = [jobs("queued", job={"est_tokens": 400_000}) for _ in range(4)]
+    assert [research._claim() for _ in range(4)] == ids[:3] + [None]   # 3 concurrent requests max
+
+
+def test_visitor_questions_before_state_studies(jobs, monkeypatch):
+    monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
+    study = jobs("queued", job={"est_tokens": 1_000_000, "kind": "state_study"}, priority=0)
+    visitor = jobs("queued", job={"est_tokens": 1_000_000}, priority=10)
+    assert research._claim(only="state_study") is None     # the state runner waits while a visitor is in line
+    assert research._claim() == visitor                    # web dispatchers take the visitor's question
+    assert research._claim() is None                       # ...and never a state study
+    assert research._claim(only="state_study") == study
+
+
+def test_request_larger_than_window_is_never_admitted():
+    import subq_limits
+    ok, why = subq_limits.admit(3_950_000, utcnow(), timedelta(seconds=90), reserved_out=100_000)
+    assert not ok and "context window" in why
 
 
 def test_cooldown_after_previous_analysis(jobs, monkeypatch):
@@ -190,3 +219,21 @@ def _check_scoped_packages(snap, get_package):
     lean = get_package(snap, {"label": "Counties only", "sections": ["counties", "relationships"]})
     assert [s["key"] for s in lean["sections"]] == ["counties", "relationships"]
     assert wv["est_tokens"] < lean["est_tokens"] < get_package(snap)["est_tokens"]
+
+
+def test_state_runner_backfills_smaller_study_that_fits(jobs, monkeypatch):
+    monkeypatch.setattr(research, "SUBQ_COOLDOWN", timedelta(0))
+    monkeypatch.setattr(research, "_state_calibration", lambda: 1.0)
+    a = jobs("queued", job={"est_tokens": 3_000_000, "kind": "state_study"})
+    assert research._claim(only="state_study") == a
+    big = jobs("queued", job={"est_tokens": 3_000_000, "kind": "state_study"})     # 3M + 3M > 5M in flight
+    small = jobs("queued", job={"est_tokens": 1_500_000, "kind": "state_study"})   # 3M + 1.5M fits
+    assert research._claim(only="state_study") == small
+    assert research._claim(only="state_study") is None                            # big still waits for room
+
+
+def test_state_estimates_are_calibrated_to_measured_tokens(jobs, monkeypatch):
+    monkeypatch.setattr(research, "_state_calibration", lambda: 0.8)
+    r = ResearchRequest(job={"est_tokens": 1_000_000, "kind": "state_study"})
+    assert research._job_est_tokens(r) == 800_000
+    assert research._job_est_tokens(ResearchRequest(job={"est_tokens": 1_000_000})) == 1_000_000   # national unchanged

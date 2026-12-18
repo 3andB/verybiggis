@@ -310,3 +310,8 @@
 .h-window:not(.is-in) .h-size-track i{width:0 !important}
 .h-size-val{font-variant-numeric:tabular-nums;font-weight:600;color:var(--amber-300);text-align:right}
 @media (max-width:640px){.h-size-row{grid-template-columns:minmax(0,1fr) 56px}.h-size-track{grid-column:1/-1;order:3}}
+
+.h-story-link{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:680px;margin-top:10px;padding:10px 16px;border-radius:14px;background:linear-gradient(90deg,rgba(242,176,69,.16),rgba(94,234,212,.08));border:1px solid rgba(242,176,69,.45);color:var(--ink);font-size:14.5px;text-decoration:none;line-height:1.35}
+.h-story-link:hover{border-color:var(--amber-300)}
+.h-story-link b{color:var(--amber-300);font-weight:600}
+.h-story-new{font:700 10.5px/1 var(--font-ui);letter-spacing:.14em;text-transform:uppercase;color:#08111f;background:var(--amber-300);padding:4px 7px;border-radius:6px}

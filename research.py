@@ -17,7 +17,8 @@ from health_context import FORMULAS as HEALTH_FORMULAS, latest_snapshot
 from models import ContextSnapshot, CountyHealth, HealthFacility, ResearchRequest, utcnow
 from research_context import COUNTY_COLS, DATASETS, get_package, normalize_scope
 from openai_client import chat_json as openai_chat_json
-from subq_client import SubQError, chat_json
+from subq_client import EmptyAnswer, SubQError, chat_json
+import subq_limits
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -29,7 +30,7 @@ SUBQ_CONCURRENT = int(os.environ.get("SUBQ_CONCURRENT", "1"))
 QUEUE_MAX_S = int(os.environ.get("SUBQ_QUEUE_MAX", "1500"))
 QUEUE_HEARTBEAT = timedelta(seconds=60)
 # Public line: the next analysis starts this long after the previous SubQ analysis finished.
-SUBQ_COOLDOWN = timedelta(seconds=int(os.environ.get("SUBQ_COOLDOWN_S", "120")))
+SUBQ_COOLDOWN = timedelta(seconds=int(os.environ.get("SUBQ_COOLDOWN_S", "0")))  # token ledger paces SubQ now
 SUBQ_WINDOW = 4_000_000
 MAX_QUESTION = 500
 STALE_AFTER = timedelta(minutes=30)
@@ -398,6 +399,7 @@ def _validate(raw, pkg, question, usage, model, latency_s):
 # public stage and other workers all read the same state.
 
 RUN_HEARTBEAT = timedelta(seconds=90)
+BACKFILL_FOR = timedelta(minutes=int(os.environ.get("SUBQ_BACKFILL_MIN", "10")))
 QUEUE_EXPIRE = timedelta(hours=int(os.environ.get("SUBQ_QUEUE_EXPIRE_H", "2")))
 _PARTIAL_TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
 _PARTIAL_REGION = re.compile(r'"region"\s*:\s*"((?:[^"\\]|\\.)*)"')
@@ -467,8 +469,17 @@ def _execute(app, row_id):
                 _save_progress(row_id, state)
 
         room = SUBQ_WINDOW - int(pkg["est_tokens"] * 1.02) - 20_000
-        raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
-                                      on_progress=on_progress)
+        state["reserved_out"] = int(os.environ.get("SUBQ_MAX_TOKENS") or room)
+        try:
+            raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
+                                          on_progress=on_progress)
+        except EmptyAnswer as exc:
+            # Two runs ended with an empty stream; one automatic retry before reporting an error.
+            app.logger.warning("Research job %s: %s Retrying once.", row_id, exc)
+            state.update(phase="sending", note="SubQ returned no answer; retrying once")
+            _save_progress(row_id, state)
+            raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
+                                          on_progress=on_progress)
         state["phase"] = "validating"
         _save_progress(row_id, state)
         result = _validate(raw, pkg, row.question, usage, model, time.monotonic() - t0)
@@ -513,21 +524,86 @@ def _recover(now):
                 synchronize_session=False)
 
 
-def _claim():
-    """Under a transaction lock: claim the next queued job if a SubQ slot is free. Returns its id."""
+def _claim(only="national"):
+    """Under a transaction lock: claim the next queued job if the token ledger admits it. Returns its id.
+
+    only="national": the web dispatchers take questions and library studies (never state studies).
+    only="state_study": the state-study runner; it takes nothing while a higher-priority job waits."""
     db.session.execute(text("SELECT pg_advisory_xact_lock(724001)"))
     now = utcnow()
     _recover(now)
-    running = ResearchRequest.query.filter(ResearchRequest.status == "running",
-                                           ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT).count()
     nxt = None
-    if running < SUBQ_CONCURRENT and _cooldown_left(now) == 0:
-        nxt = ResearchRequest.query.filter_by(status="queued").order_by(ResearchRequest.id).first()
+    if _cooldown_left(now) == 0:
+        # Highest priority first (visitors' questions before background state studies), then FIFO.
+        q = ResearchRequest.query.filter_by(status="queued")
+        if os.environ.get("RESEARCH_DISPATCHER", "1") != "0":
+            q = q.filter(~ResearchRequest.ip_hash.startswith("test-"))   # the live dispatcher never takes test rows
+        q = q.order_by(ResearchRequest.priority.desc(), ResearchRequest.id)
+        is_state = lambda r: (r.job or {}).get("kind") == "state_study"
+        if only == "state_study":
+            nxt = q.first()
+            if nxt and not is_state(nxt):
+                nxt = None          # a visitor's question (or library study) goes first
+        else:
+            nxt = next((r for r in q.limit(200) if not is_state(r)), None)
         if nxt:
-            nxt.status, nxt.heartbeat_at, nxt.attempts = "running", now, (nxt.attempts or 0) + 1
-            nxt.progress = {"phase": "sending", "started": now.isoformat()}
+            est = _job_est_tokens(nxt)
+            ok, why = subq_limits.admit(est, now, RUN_HEARTBEAT)
+            if not ok and only == "state_study" and nxt.created_at > now - BACKFILL_FOR:
+                # Backfill: a smaller queued study that fits the remaining budget may go first, but only while
+                # the head of the line has waited less than BACKFILL_FOR (big studies are never starved).
+                nxt.progress = {**(nxt.progress or {}), "waiting_for": why}
+                for cand in q.offset(1).limit(50):
+                    if not is_state(cand):
+                        break
+                    c_est = _job_est_tokens(cand)
+                    if c_est < est:
+                        c_ok, _ = subq_limits.admit(c_est, now, RUN_HEARTBEAT)
+                        if c_ok:
+                            nxt, est, ok = cand, c_est, True
+                            break
+            if ok:
+                nxt.status, nxt.heartbeat_at, nxt.started_at = "running", now, now
+                nxt.attempts = (nxt.attempts or 0) + 1
+                nxt.progress = {"phase": "sending", "started": now.isoformat(), "est_tokens": est}
+            else:
+                nxt.progress = {**(nxt.progress or {}), "waiting_for": why}
+                nxt = None
     db.session.commit()
     return nxt.id if nxt else None
+
+
+def _job_est_tokens(row):
+    """Input-token estimate for admission: the job's own (state studies), else the last measured national run."""
+    est = (row.job or {}).get("est_tokens")
+    if est and (row.job or {}).get("kind") == "state_study":
+        return int(est * _state_calibration())
+    if est:
+        return int(est)
+    last = (db.session.query(ResearchRequest.prompt_tokens)
+            .filter(ResearchRequest.prompt_tokens.isnot(None), ResearchRequest.status == "done")
+            .order_by(ResearchRequest.id.desc()).limit(1).scalar())
+    return int(last or 3_900_000)
+
+
+_calib = {"t": 0.0, "v": 1.0}
+
+
+def _state_calibration():
+    """measured prompt tokens / package estimate over recent state studies (median, +2% margin, 0.7-1.05).
+
+    Package estimates use a conservative characters-per-token ratio; calibrating against SubQ's own usage
+    keeps the ledger accurate, so it neither over- nor under-reserves capacity."""
+    if time.time() - _calib["t"] < 120:
+        return _calib["v"]
+    rows = (db.session.query(ResearchRequest.prompt_tokens, ResearchRequest.job)
+            .filter(ResearchRequest.status == "done", ResearchRequest.prompt_tokens.isnot(None),
+                    ResearchRequest.ip_hash.startswith("curator-state-"))
+            .order_by(ResearchRequest.id.desc()).limit(12).all())
+    ratios = sorted(p / j["est_tokens"] for p, j in rows if (j or {}).get("est_tokens"))
+    v = ratios[len(ratios) // 2] * 1.02 if len(ratios) >= 3 else 1.0
+    _calib.update(t=time.time(), v=max(0.7, min(1.05, v)))
+    return _calib["v"]
 
 
 _dispatcher = {"started": False}
@@ -652,7 +728,7 @@ def _enqueue(ip, public_q, snap_id, selection, ctx, scope=None):
         db.session.commit()
         return "replaced", mine.id
     row = ResearchRequest(ip_hash=ip, question=public_q, cache_key=key, snapshot_id=snap_id, status="queued",
-                          heartbeat_at=now, job=job, attempts=0)
+                          heartbeat_at=now, job=job, attempts=0, priority=0 if ip.startswith("curator-") else 10)
     db.session.add(row)
     db.session.commit()
     return "queued", row.id
@@ -707,7 +783,7 @@ def _status_block(ip):
     now = utcnow()
     eta = _eta_s()
     lines = ["## System status (public analysis line)"]
-    running = (ResearchRequest.query.filter(ResearchRequest.status == "running",
+    running = (ResearchRequest.query.filter(ResearchRequest.status == "running", NATIONAL,
                                             ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT).first())
     if running:
         lf = _live_fields(running, eta)
@@ -731,14 +807,32 @@ def _status_block(ip):
     return "\n".join(lines)
 
 
-def _router_messages(question, history, selection, pkg_fips, snap_id, ip=None):
+def _state_block(state_ab):
+    """State View context for the chat: which state, and what its completed studies found."""
+    from models import StateStudy
+    name = STATE_FULL[state_ab]
+    fips = next((f for f, a in __import__("health_context").STATES.items() if a == state_ab), None)
+    lines = [f"## State View: {name}",
+             f"The visitor is looking at {name} ({state_ab}) in State View. Read 'here', 'this state', 'my state' and "
+             f"unqualified places as {name}. When the request needs an analysis, rewrite it as a standalone question "
+             f"about {name}; the analysis will read {name}'s full data package. Suggest follow-ups about {name}."]
+    done = StateStudy.query.filter_by(state=fips, status="completed").all() if fips else []
+    for st in done:
+        r = st.result or {}
+        lines.append(f"- {name} {st.category} study: {r.get('title') or ''}. {r.get('summary') or ''}"[:900])
+    if not done:
+        lines.append(f"No {name} State Intelligence Study has completed yet; say so if asked about their findings.")
+    return "\n".join(lines)
+
+
+def _router_messages(question, history, selection, pkg_fips, snap_id, ip=None, state_ab=None):
     from research_context import LEGEND, county_rows_csv
     fips = []
     if selection and selection in pkg_fips:
         fips.append(selection)
     if history:
         fips += [f for f in history[-1]["flagged"][:40] if f not in fips]
-    parts = [LEGEND, _status_block(ip)]
+    parts = [LEGEND, _status_block(ip)] + ([_state_block(state_ab)] if state_ab else [])
     if selection and selection in pkg_fips:
         parts.append(f"## Map selection\nThe user has {pkg_fips[selection]} (FIPS {selection}) selected.")
     if fips:
@@ -809,8 +903,12 @@ def research():
     ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
     history = _clean_history(ctx.get("history"))
     selection = ctx.get("selection") if isinstance(ctx.get("selection"), str) else None
+    # State View: the chosen state scopes the chat and any analysis it starts.
+    state_ab = str(ctx.get("state") or "").upper()
+    state_ab = state_ab if state_ab in STATE_FULL else None
+    scope = {"label": f"{STATE_FULL[state_ab]}, all tables", "states": [state_ab]} if state_ab else None
     snap_id = snap.id
-    key = _cache_key(question, snap_id, selection, history)
+    key = _cache_key(question, snap_id, selection, history, normalize_scope(scope))
     ip = _ip_hash()
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -832,7 +930,8 @@ def research():
             t0 = time.monotonic()
             try:
                 pkg_fips = get_package(db.session.get(ContextSnapshot, snap_id))["fips"]
-                out, usage, model = openai_chat_json(_router_messages(question, history, selection, pkg_fips, snap_id, ip),
+                out, usage, model = openai_chat_json(_router_messages(question, history, selection, pkg_fips, snap_id, ip,
+                                                                      state_ab=state_ab),
                                                      ROUTER_SCHEMA, name="verybiggis_router")
                 ms = int((time.monotonic() - t0) * 1000)
                 if out.get("route") == "chat" and out.get("reply", "").strip():
@@ -847,7 +946,7 @@ def research():
                 app.logger.warning("Chat router failed, sending to SubQ: %s", exc)
                 db.session.rollback()
         subq_question = subq_question[:MAX_QUESTION]
-        mode, ref = _enqueue(ip, subq_question, snap_id, selection, ctx)
+        mode, ref = _enqueue(ip, subq_question, snap_id, selection, ctx, normalize_scope(scope))
         if mode == "cached":
             _log_cache_hit(ip, question, ref.cache_key, snap_id, ref)
             yield from _replay(dict(ref.result, cached=True))
@@ -930,9 +1029,9 @@ def public_status():
     running = (ResearchRequest.query.filter(ResearchRequest.status == "running",
                                             ResearchRequest.heartbeat_at >= now - RUN_HEARTBEAT)
                .order_by(ResearchRequest.id).all())
-    waiting = ResearchRequest.query.filter_by(status="queued").order_by(ResearchRequest.id).all()
+    waiting = ResearchRequest.query.filter(ResearchRequest.status == "queued", NATIONAL).order_by(ResearchRequest.id).all()
     latest = (ResearchRequest.query.filter(ResearchRequest.status == "done", ResearchRequest.result.isnot(None),
-                                           ResearchRequest.context_chars.isnot(None))
+                                           ResearchRequest.context_chars.isnot(None), NATIONAL)
               .order_by(ResearchRequest.finished_at.desc()).limit(8).all())
     snap = latest_snapshot()
     pkg = None
@@ -976,12 +1075,16 @@ def _history_row(r):
             "reasoning_tokens": ctx.get("reasoning_tokens"), "latency_s": round((r.latency_ms or 0) / 1000),
             "topics": res.get("topics") or result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")),
             "flagged": len(res.get("flagged") or []), "standouts": len(res.get("standouts") or []),
-            "relationship": bool(res.get("relationship")), "scope": _scope_label(r)}
+            "relationship": bool(res.get("relationship")), "scope": _scope_label(r),
+            "answerable": res.get("answerable", True) is not False}
+
+
+NATIONAL = ~ResearchRequest.ip_hash.startswith("curator-state-")   # state studies have their own views
 
 
 def _done_query():
     return ResearchRequest.query.filter(ResearchRequest.status == "done", ResearchRequest.result.isnot(None),
-                                        ResearchRequest.context_chars.isnot(None))
+                                        ResearchRequest.context_chars.isnot(None), NATIONAL)
 
 
 def _mini(r):
@@ -1030,7 +1133,10 @@ def public_result(rid):
     if not row or row.status != "done" or not row.result:
         return jsonify(error="Not found"), 404
     res = dict(row.result)
-    res.setdefault("topics", result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")))
+    if res.get("kind") == "state_study" and isinstance(res.get("context"), dict):
+        res["context"].setdefault("latency_s", res["context"].get("duration_s"))
+    if res.get("kind") != "state_study":   # state studies have no national map layer
+        res.setdefault("topics", result_topics(res.get("metric"), res.get("relationship"), res.get("standouts")))
     res["job_id"] = row.id
     return jsonify(res)
 

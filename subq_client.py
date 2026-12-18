@@ -11,8 +11,27 @@ log = logging.getLogger(__name__)
 BASE_URL = os.environ.get("SUBQ_BASE_URL", "https://api.subq.ai/v1")
 
 
+EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "subq-events.ndjson")
+
+
+def _event(status, r=None, **extra):
+    """Append one SubQ response event (status, Retry-After, x-ratelimit-* headers) for the throughput report."""
+    try:
+        h = {k.lower(): v for k, v in (r.headers.items() if r is not None else [])
+             if k.lower().startswith(("x-ratelimit", "retry-after", "ratelimit"))}
+        line = json.dumps({"t": time.time(), "status": status, "headers": h, **extra})
+        with open(EVENTS, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
 class SubQError(RuntimeError):
     pass
+
+
+class EmptyAnswer(SubQError):
+    """The stream ended with no answer text (dropped stream, or output budget spent on reasoning)."""
 
 
 def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=1500):
@@ -50,6 +69,7 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
                               stream=True, timeout=(30, timeout))
         except requests.RequestException as exc:
             raise SubQError(f"Could not reach SubQ: {exc}") from exc
+        _event(r.status_code, r, model=body["model"])
         if r.status_code not in (429, 503) or time.monotonic() + delay > deadline:
             break
         try:
@@ -74,12 +94,14 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
 
     on_progress and on_progress("connected", None)
     content, usage, model, seen, streamed, reasoning_chunks = [], {}, body["model"], False, 0, 0
+    finish, done = None, False
     with r:
         for raw in r.iter_lines(decode_unicode=True):
             if not raw or not raw.startswith("data:"):
                 continue
             data = raw[5:].strip()
             if data == "[DONE]":
+                done = True
                 break
             try:
                 chunk = json.loads(data)
@@ -93,6 +115,7 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
             piece = ""
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
+                finish = choice.get("finish_reason") or finish
                 piece = delta.get("content") or ""
                 if "reasoning" in delta or "reasoning_content" in delta:
                     reasoning_chunks += 1
@@ -110,7 +133,10 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
                     on_progress("content", "".join(content))
     text = "".join(content).strip()
     if not text:
-        raise SubQError("SubQ returned an empty answer (the output budget may have been used by reasoning).")
+        raise EmptyAnswer(
+            "SubQ returned an empty answer "
+            f"(finish_reason={finish}, stream_completed={done}, reasoning_steps={reasoning_chunks}, "
+            f"completion_tokens={usage.get('completion_tokens')}).")
     return _parse(text), usage, model
 
 
