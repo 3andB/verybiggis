@@ -125,7 +125,7 @@ function StudyCard({ item, geo, size }) {
 }
 
 // State studies: one card per completed state study, with its real run screenshot. Opens State View on it.
-function StateCard({ x }) {
+export function StateCard({ x }) {
   const name = STATES[x.state]?.[0] || x.usps;
   const cat = STATE_STUDIES.find(m => m.id === x.category);
   const href = `#explore-state-${x.usps.toLowerCase()}-${x.category}`;
