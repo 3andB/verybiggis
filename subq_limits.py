@@ -97,7 +97,7 @@ def usage(now, run_heartbeat):
     q = text("""
         SELECT
           count(*) FILTER (WHERE status='running' AND heartbeat_at >= :alive)                                   AS inflight_n,
-          coalesce(sum(est_in + res_out) FILTER (WHERE status='running' AND heartbeat_at >= :alive), 0)        AS inflight_in,   -- SubQ counts max_tokens here too
+          coalesce(sum(est_in + res_out * :out_in) FILTER (WHERE status='running' AND heartbeat_at >= :alive), 0) AS inflight_in,   -- Start tier counted max_tokens here; Build does not
           count(*) FILTER (WHERE started_at >= :minute)                                                        AS min_n,
           coalesce(sum(coalesce(prompt_tokens, est_in)) FILTER (WHERE started_at >= :minute), 0)               AS min_in,
           coalesce(sum(CASE WHEN status IN ('done','error') THEN coalesce(completion_tokens, 0) ELSE res_out END)
@@ -109,8 +109,14 @@ def usage(now, run_heartbeat):
               WHERE started_at >= :minute OR status='running') r""")
     lim = limits()
     row = db.session.execute(q, {"alive": now - run_heartbeat, "minute": now - timedelta(seconds=60),
-                                 "res_out": lim["max_output"]}).mappings().one()
+                                 "res_out": lim["max_output"], "out_in": _out_counts()}).mappings().one()
     return dict(row)
+
+
+def _out_counts():
+    """1 if SubQ counts a request's max_tokens toward concurrent input (Start tier did: 'Used' included it).
+    On Build its 429 reports 'Requested' = input only, and a 4M max_tokens probe was accepted under a 1M limit."""
+    return 1 if os.environ.get("SUBQ_OUTPUT_COUNTS_CONCURRENT", "0") == "1" else 0
 
 
 def admit(est_in, now, run_heartbeat, reserved_out=None):
@@ -122,7 +128,7 @@ def admit(est_in, now, run_heartbeat, reserved_out=None):
     u = usage(now, run_heartbeat)
     checks = [
         (u["inflight_n"] + 1 <= lim["concurrent"], "concurrent requests"),
-        (u["inflight_in"] + est_in + out <= lim["concurrent_input"], "concurrent input tokens"),
+        (u["inflight_in"] + est_in + out * _out_counts() <= lim["concurrent_input"], "concurrent input tokens"),
         (u["min_n"] + 1 <= lim["rpm"], "requests per minute"),
         (u["min_in"] + est_in <= lim["itpm"], "input tokens per minute"),
         (u["min_out"] + out <= lim["otpm"], "output tokens per minute"),
