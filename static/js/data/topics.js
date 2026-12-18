@@ -6,6 +6,14 @@ export const RAMPS = {
   // on dark map
   tide: [[14, 30, 54], [22, 74, 102], [31, 156, 149], [95, 220, 211], [245, 240, 230]],
   ember: [[14, 30, 54], [70, 52, 70], [150, 90, 45], [242, 176, 69], [252, 236, 200]],
+  flame: [[14, 30, 54], [72, 34, 58], [150, 40, 48], [232, 72, 60], [255, 196, 170]],
+  violet: [[14, 30, 54], [48, 38, 92], [96, 62, 160], [160, 112, 236], [232, 214, 255]],
+  rose: [[14, 30, 54], [68, 32, 72], [140, 46, 110], [226, 92, 168], [255, 206, 232]],
+  sky: [[14, 30, 54], [22, 50, 100], [38, 98, 186], [86, 160, 250], [214, 236, 255]],
+  copper: [[14, 30, 54], [58, 42, 46], [124, 70, 40], [214, 116, 56], [250, 214, 180]],
+  moss: [[14, 30, 54], [22, 60, 58], [36, 112, 70], [86, 186, 104], [214, 246, 206]],
+  lime: [[14, 30, 54], [40, 60, 50], [96, 120, 40], [178, 204, 60], [244, 250, 196]],
+  ice: [[14, 30, 54], [52, 58, 96], [110, 118, 168], [182, 190, 232], [244, 246, 255]],
   // on ivory paper
   paperTide: [[235, 227, 211], [168, 214, 205], [58, 163, 156], [22, 96, 104], [13, 33, 58]],
   paperEmber: [[235, 227, 211], [244, 205, 140], [222, 150, 60], [150, 82, 36], [62, 34, 30]],
@@ -101,3 +109,19 @@ export const TOPICS = [
 ];
 
 export const topicById = id => TOPICS.find(t => t.id === id) || TOPICS[0];
+
+// Every map layer gets its own colour family, so layers shown side by side (a topic's chips, a study's
+// layer row) never share a gradient. Applies to illustrative and real (GeoAmCan) definitions alike.
+export const METRIC_RAMP = {
+  density: 'tide',
+  shortage: 'ember', providers: 'sky', drive: 'copper', share65: 'rose', uninsured: 'flame', poverty: 'violet',
+  unemployment: 'violet', econDistress: 'copper', jobGrowth: 'moss', income: 'lime',
+  housingPressure: 'rose', housingBurden: 'ember', homeValue: 'sky', hpiGrowth5: 'violet', permitsPer1k: 'moss',
+  energyTransition: 'moss', cleanShare: 'lime', energyPer1k: 'ember', queueMW: 'sky', fossilMW: 'copper',
+  eduGap: 'sky', bachelorsPlus: 'tide', childPoverty: 'rose', noHSDiploma: 'copper', childOpp: 'lime', earlyEd: 'moss', broadband: 'tide',
+  resilienceRisk: 'flame', nriRisk: 'copper', ealPerCap: 'rose', stormDamage5y: 'violet', hazard: 'copper', resilience: 'moss',
+  investGap: 'ember', investPerCap: 'lime',
+  envBurden: 'copper', toxicLbsPer1k: 'violet', unhealthyDays: 'rose', superfundNPL: 'flame', brownfields: 'ember',
+};
+export const rampFor = (id, fallback) => METRIC_RAMP[id] || (RAMPS[fallback] ? fallback : 'ice');
+for (const [id, m] of Object.entries(METRICS)) m.ramp = rampFor(id, m.ramp);
