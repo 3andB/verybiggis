@@ -7,6 +7,7 @@ import random
 import re
 import threading
 import time
+import requests
 from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
@@ -400,6 +401,14 @@ def _validate(raw, pkg, question, usage, model, latency_s):
 # public stage and other workers all read the same state.
 
 RUN_HEARTBEAT = timedelta(seconds=90)
+# State-study watchdog: cancel and re-queue a study that runs past STUDY_HARD_MIN minutes, or whose SubQ stream sends
+# nothing for STUDY_SILENT_S seconds (a 3-4M-token study normally finishes in 4-9 minutes).
+STUDY_HARD_MIN = int(os.environ.get("SUBQ_STUDY_HARD_MIN", "20"))
+STUDY_SILENT_S = int(os.environ.get("SUBQ_STUDY_SILENT_S", "240"))
+
+
+class StudyStalled(Exception):
+    pass
 BACKFILL_FOR = timedelta(minutes=int(os.environ.get("SUBQ_BACKFILL_MIN", "10")))
 QUEUE_EXPIRE = timedelta(hours=int(os.environ.get("SUBQ_QUEUE_EXPIRE_H", "2")))
 _PARTIAL_TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
@@ -450,8 +459,13 @@ def _execute(app, row_id):
                     {"role": "user", "content": pkg["text"] + "\n\n" + _user_tail(job.get("question") or row.question,
                                                                                    job.get("ctx") or {}, [], pkg)}]
         last = [time.monotonic()]
+        is_state_study = job.get("kind") == "state_study"
 
         def on_progress(kind, value):
+            # Watchdog for state studies: one that runs past STUDY_HARD_MIN is cancelled and goes back in line.
+            # (A stream that goes silent is caught by the read timeout below.)
+            if is_state_study and kind != "waiting" and time.monotonic() - t0 > STUDY_HARD_MIN * 60:
+                raise StudyStalled(f"still running after {STUDY_HARD_MIN} minutes")
             if kind == "connected":
                 state["phase"] = "reading"
             elif kind == "reasoning":
@@ -476,7 +490,8 @@ def _execute(app, row_id):
         state["reserved_out"] = int(os.environ.get("SUBQ_MAX_TOKENS") or room)
         try:
             raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
-                                          on_progress=on_progress)
+                                          on_progress=on_progress,
+                                          **({"timeout": STUDY_SILENT_S} if is_state_study else {}))
         except EmptyAnswer as exc:
             # Two runs ended with an empty stream; one automatic retry before reporting an error.
             app.logger.warning("Research job %s: %s Retrying once.", row_id, exc)
@@ -499,6 +514,13 @@ def _execute(app, row_id):
         app.logger.exception("Research job %s failed", row_id)
         db.session.rollback()
         row = db.session.get(ResearchRequest, row_id)
+        stalled = isinstance(exc, (StudyStalled, requests.exceptions.RequestException)) or "Read timed out" in str(exc)
+        if stalled and (row.job or {}).get("kind") == "state_study" and (row.attempts or 0) < 3:
+            # Stalled or silent: cancel just this study and put it back in line (the others keep running).
+            app.logger.warning("State study %s %s; re-queued (attempt %s)", row_id, exc, row.attempts)
+            row.status, row.progress, row.started_at = "queued", {"note": f"restarted: {str(exc)[:120]}"}, None
+            db.session.commit()
+            return
         row.status, row.error, row.finished_at = "error", str(exc)[:4000], utcnow()
         row.latency_ms = int((time.monotonic() - t0) * 1000)
         db.session.commit()
