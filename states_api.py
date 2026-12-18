@@ -98,14 +98,14 @@ def _geo_counts(fips):
 
 def _study(s, req):
     d = {"id": s.id, "category": s.category, "part": s.part, "status": s.status, "run": s.run,
-         "package": s.package and {k: s.package.get(k) for k in ("est_tokens", "records", "datasets", "sections", "narrowed")},
+         "package": s.package and {k: s.package.get(k) for k in ("est_tokens", "records", "datasets", "sections", "narrowed", "chars", "counties")},
          "finished_at": s.finished_at and s.finished_at.isoformat(), "job_id": s.research_request_id}
     if s.result:
         d["title"] = s.result.get("title")
         d["summary"] = s.result.get("summary")
     if req and req.status in ("queued", "running"):
         d["status"] = "processing" if req.status == "running" else "pending"
-        d["progress"] = {k: (req.progress or {}).get(k) for k in ("phase", "reasoning_chunks", "tokens", "est_tokens", "waiting_for")}
+        d["progress"] = {k: (req.progress or {}).get(k) for k in ("phase", "reasoning_chunks", "tokens", "est_tokens", "waiting_for", "partial", "waiting")}
     return d
 
 
@@ -151,7 +151,8 @@ def state_detail(ab):
             now.append({"id": s["job_id"], "question": r.question if r else s["category"], "phase": s["progress"]["phase"],
                         "reasoning_chunks": s["progress"].get("reasoning_chunks") or 0, "tokens": s["progress"].get("tokens") or 0,
                         "est_tokens": s["progress"].get("est_tokens"), "elapsed": time.time() - (r.started_at.timestamp() if r and r.started_at else time.time()),
-                        "sections": package["sections"], "scope": STATES[fips]})
+                        "sections": package["sections"], "scope": STATES[fips], "category": s["category"],
+                        "partial": (s["progress"] or {}).get("partial") or {}, "waiting": (s["progress"] or {}).get("waiting") or 0})
         elif s["status"] == "pending" and s["job_id"]:
             r = reqs.get(s["job_id"])
             line.append({"position": len(line) + 1, "question": r.question if r else s["category"],

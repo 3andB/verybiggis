@@ -10,7 +10,8 @@ import { population } from '../../data/model.js';
 import { fmt } from '../../lib/util.js';
 import { METRICS } from '../../data/topics.js';
 import { startStateShow, stopStateShow, playStateStudy, stateStudyList, olderAnalysis, newerAnalysis, pauseStory, playShow } from '../../state/actions.js';
-import { AnalysisCountdown, showRemaining, dur } from '../research/PublicStage.js';
+import { AnalysisCountdown, showRemaining, dur, tok, phaseName, useTick, usePublicStatus, TOK_PER_CHUNK } from '../research/PublicStage.js';
+import { openModal } from '../../state/store.js';
 import { openStudy } from './StudyView.js';
 
 // Keeps app.stateDetail current for the chosen state (every 10 s while studies are running, else every 60 s).
@@ -22,7 +23,7 @@ export function StateDetailPoller() {
     const load = () => api(`/states/${STATES[fips][1].toLowerCase()}`).then(x => {
       if (!alive) return;
       app.set({ stateDetail: { ...x, receivedAt: Date.now() } });
-      timer = setTimeout(load, x.now?.length || x.line?.length ? 10000 : 60000);
+      timer = setTimeout(load, x.now?.length ? 5000 : x.line?.length ? 15000 : 60000);
     }).catch(() => { if (alive) timer = setTimeout(load, 30000); });
     load();
     return () => { alive = false; clearTimeout(timer); };
@@ -82,6 +83,31 @@ export function StatePanel({ compact = false }) {
 }
 
 // State View title bar (replaces the national one): the state, what is on the map, and play/pause for the state show.
+// The live strip, as on the national title bar: this state's study SubQ is reading right now; when none
+// is running here, whichever state study SubQ is reading at this moment (so the run is always visible).
+function StateLive({ fips, name }) {
+  useTick();
+  usePublicStatus();
+  const st = useApp(s => (s.stateDetail?.fips === fips ? s.stateDetail : null));
+  const pub = useApp(s => s.publicStatus);
+  const own = st?.now?.[0];
+  const other = !own && (pub?.now || []).find(r => /·/.test(r.question || ''));
+  const now = own || other;
+  if (!now) {
+    const q = st?.line?.length;
+    return q ? html`<div class="tb-live hl-live is-idle"><span class="tl-row"><span class="hl-badge"><span class="ps-dot"></span>${q} ${name} ${q === 1 ? 'study' : 'studies'} in line</span></span>
+      <span class="hl-name">SubQ will read ${q === 1 ? 'it' : 'them'} as soon as capacity frees up</span></div>` : null;
+  }
+  const drift = ((own ? st.receivedAt : pub.receivedAt) ? (Date.now() - (own ? st.receivedAt : pub.receivedAt)) / 1000 : 0);
+  const tokens = (now.est_tokens || 0) + (now.reasoning_chunks || 0) * TOK_PER_CHUNK;
+  return html`<button class="tb-live hl-live" onClick=${() => (own ? openModal('stateSubq', { fips, sid: 'now' }) : openModal('subq', { tab: 'now' }))}
+      title="Watch the live analysis">
+    <span class="tl-row"><span class="hl-badge"><span class="ps-dot is-live"></span>${own ? `Live ${name} study` : 'Live analysis'}</span>
+      <span class="hl-stats"><b>${dur((now.elapsed || 0) + drift)}</b><b>${tok(tokens)} tokens</b><em>${now.waiting > 0 ? 'waiting for capacity' : phaseName(now.phase)}</em></span></span>
+    <span class="hl-name">${now.question}</span>
+  </button>`;
+}
+
 export function StateTitleBar() {
   const fips = useApp(s => s.stateFips);
   const show = useApp(s => s.stateShow);
@@ -111,6 +137,7 @@ export function StateTitleBar() {
           <button class="icon-btn" aria-label="Next study" title="Next study" onClick=${olderAnalysis}><${Icon} name="chevR" size=${18} /></button>
         </div>
       </div>
+      <${StateLive} fips=${fips} name=${name} />
     </div>`;
   }
   const playing = show?.playing && show.fips === fips;
@@ -128,9 +155,6 @@ export function StateTitleBar() {
         <button class="icon-btn" aria-label=${playing ? 'Pause the state tour' : 'Play the state tour'} onClick=${toggle}><${Icon} name=${playing ? 'pause' : 'play'} size=${16} /></button>
       </div>
     </div>
-    ${now && html`<div class="tb-live hl-live">
-      <span class="tl-row"><span class="hl-badge"><span class="ps-dot is-live"></span>Live ${name} study</span></span>
-      <span class="hl-name">${now.question}</span>
-    </div>`}
+    <${StateLive} fips=${fips} name=${name} />
   </div>`;
 }
