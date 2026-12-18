@@ -616,7 +616,7 @@ _calib = {"t": 0.0, "v": 1.0}
 
 
 def _state_calibration():
-    """measured prompt tokens / package estimate over recent state studies (median, +2% margin, 0.7-1.05).
+    """measured prompt tokens / package estimate over recent state studies (largest, +3% margin, 0.8-1.3).
 
     Package estimates use a conservative characters-per-token ratio; calibrating against SubQ's own usage
     keeps the ledger accurate, so it neither over- nor under-reserves capacity."""
@@ -627,8 +627,10 @@ def _state_calibration():
                     ResearchRequest.ip_hash.startswith("curator-state-"))
             .order_by(ResearchRequest.id.desc()).limit(12).all())
     ratios = sorted(p / j["est_tokens"] for p, j in rows if (j or {}).get("est_tokens"))
-    v = ratios[len(ratios) // 2] * 1.02 if len(ratios) >= 3 else 1.0
-    _calib.update(t=time.time(), v=max(0.7, min(1.05, v)))
+    # Upper bound, not the median: an under-estimate lets the ledger admit a study SubQ then refuses
+    # (Start tier counts concurrent input exactly), so reserve for the largest recent ratio + 3%.
+    v = ratios[-1] * 1.03 if len(ratios) >= 3 else 1.2
+    _calib.update(t=time.time(), v=max(0.8, min(1.3, v)))
     return _calib["v"]
 
 
