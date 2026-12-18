@@ -5,6 +5,7 @@ import { setView, selectState, fetchPublicResult, playStory, stopStateShow } fro
 import { STATES } from '../../data/geography.js';
 import { api } from '../../services/http.js';
 import { topicById } from '../../data/topics.js';
+import { Picker } from '../ui/Picker.js';
 
 // The page re-renders many times a second while the map moves; a controlled <select> would be reset on every
 // render and jump under the pointer. So the value is set only when it really changes, and never while in use.
@@ -25,11 +26,11 @@ export function StateNav({ collapsed }) {
   const view = useApp(s => s.view);
   const stateFips = useApp(s => s.stateFips);
   const status = useApp(s => s.stateStatus);   // {fips: {completed, total}} from /api/states, when available
-  const selRef = useSelectValue(stateFips || '');
-  const label = f => {
+  const items = STATE_LIST.map(f => {
     const st = status?.[f.fips];
-    return st?.completed ? `${f.name} · ${st.completed}/${st.total} studies` : f.name;
-  };
+    return { value: f.fips, label: f.name, hint: f.ab, badge: st?.completed ? `${st.completed}/${st.total}` : '' };
+  });
+  const cur = stateFips && STATES[stateFips];
   return html`<div class=${`state-nav ${collapsed ? 'is-collapsed' : ''}`}>
     <div class="view-switch" role="group" aria-label="Map view">
       <button type="button" class=${view === 'national' ? 'is-on' : ''} aria-pressed=${String(view === 'national')}
@@ -38,14 +39,11 @@ export function StateNav({ collapsed }) {
         title="State View" onClick=${() => setView('state')}>${collapsed ? 'ST' : 'State'}</button>
     </div>
     ${view === 'national' && html`<${StudySelect} collapsed=${collapsed} />`}
-    ${view === 'state' && html`<label class="state-select">
-      <span class="sr-only">Select a state</span>
-      <select ref=${selRef} onChange=${e => { const v = e.currentTarget.value; e.currentTarget.blur(); if (v && v !== stateFips) selectState(v); }}
-        aria-label="Select a state" title="Select a state">
-        <option value="" disabled>${collapsed ? '—' : 'Select a state…'}</option>
-        ${STATE_LIST.map(f => html`<option value=${f.fips}>${collapsed ? f.ab : label(f)}</option>`)}
-      </select>
-    </label>`}
+    ${view === 'state' && html`<div class="state-select">
+      <${Picker} items=${items} value=${stateFips || ''} title="Select a state" searchLabel="Search states…"
+        buttonText=${cur ? (collapsed ? cur[1] : cur[0]) : (collapsed ? '—' : 'Select a state…')}
+        onPick=${x => { if (x.value !== stateFips) selectState(x.value); }} />
+    </div>`}
   </div>`;
 }
 
@@ -66,7 +64,6 @@ async function loadStudies() {
 function StudySelect({ collapsed }) {
   const [list, setList] = useState(studiesCache);
   const playingId = useApp(s => s.mapAnalysis?.id);
-  const selRef = useSelectValue(list && playingId && list.some(r => r.id === playingId) ? playingId : '');
   useEffect(() => { if (!studiesCache) loadStudies().then(l => { studiesCache = l; setList(l); }).catch(() => setList([])); }, []);
   const groups = {};
   for (const r of list || []) {
@@ -81,14 +78,12 @@ function StudySelect({ collapsed }) {
       playStory(r, { start: 0 });   // presentation mode: every scene of this study, in order
     } catch { toast('That study could not be loaded', 'warn'); }
   };
-  const label = r => { const t = r.title || r.question || `Study ${r.id}`; return t.length > 70 ? t.slice(0, 68) + '…' : t; };
-  return html`<label class="state-select study-select">
-    <span class="sr-only">Present a study</span>
-    <select ref=${selRef} aria-label="Present a national study" title="Present a national study" onChange=${e => { const v = e.currentTarget.value; e.currentTarget.blur(); present(v); }}>
-      <option value="">${collapsed ? '▶' : list ? `Present a study (${list.length})…` : 'Loading studies…'}</option>
-      ${Object.entries(groups).map(([g, rows]) => html`<optgroup label=${g}>
-        ${rows.map(r => html`<option value=${r.id}>${label(r)}</option>`)}
-      </optgroup>`)}
-    </select>
-  </label>`;
+  const label = r => { const t = r.title || r.question || `Study ${r.id}`; return t.length > 80 ? t.slice(0, 78) + '…' : t; };
+  const items = Object.entries(groups).flatMap(([g, rows]) => rows.map(r => ({ value: r.id, label: label(r), group: g })));
+  const cur = list?.find(r => r.id === playingId);
+  return html`<div class="state-select study-select">
+    <${Picker} items=${items} value=${playingId || ''} title="Present a national study" searchLabel="Search studies…"
+      buttonText=${collapsed ? '▶' : cur ? label(cur) : list ? `Present a study (${list.length})…` : 'Loading studies…'}
+      onPick=${x => present(x.value)} />
+  </div>`;
 }
