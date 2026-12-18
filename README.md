@@ -35,16 +35,17 @@ Built by 3andB, Inc. for the Subquadratic Contextmaxxing Competition. Data is su
 9. [How geographic context is assembled](#how-geographic-context-is-assembled)
 10. [How a question becomes an interactive map](#how-a-question-becomes-an-interactive-map)
 11. [Example research questions](#example-research-questions)
-12. [Real findings and case studies](#real-findings-and-case-studies)
-13. [Data sources and provenance](#data-sources-and-provenance)
-14. [Architecture](#architecture)
-15. [Installation](#installation)
-16. [Configuration](#configuration)
-17. [Testing](#testing)
-18. [Limitations](#limitations)
-19. [Privacy and security](#privacy-and-security)
-20. [Third-party acknowledgments](#third-party-acknowledgments)
-21. [License](#license)
+12. [Best discoveries (checked against the source records)](#best-discoveries-checked-against-the-source-records)
+13. [Real findings and case studies](#real-findings-and-case-studies)
+14. [Data sources and provenance](#data-sources-and-provenance)
+15. [Architecture](#architecture)
+16. [Installation](#installation)
+17. [Configuration](#configuration)
+18. [Testing](#testing)
+19. [Limitations](#limitations)
+20. [Privacy and security](#privacy-and-security)
+21. [Third-party acknowledgments](#third-party-acknowledgments)
+22. [License](#license)
 
 ---
 
@@ -327,6 +328,31 @@ The curated studies are in `studies/*.json` and can be queued with `flask queue-
 - Rank the 20 counties where an extra federal dollar would do the most good, weighing healthcare access gaps, economic distress, education gaps, disaster risk and current federal funding per resident.
 
 A reproducible walkthrough is in [examples/example-question.md](examples/example-question.md). A complete real result, with all findings, stand-out facts and its context record, is in [examples/sample-result.json](examples/sample-result.json).
+
+## Best discoveries (checked against the source records)
+
+Live page: https://verybiggis.com/#discoveries
+
+SubQ Savant's raw output is checked automatically before it is shown: unknown places are removed and every cited value is matched against the package. For the eight findings below we went further and checked **every number by hand** against the exact package text SubQ read and, where the package draws on one, the raw GeoAmCan record. Each claim names its dataset, record, field and release on the page, and the evidence file is in this repository at [`static/data/discoveries.json`](static/data/discoveries.json). A script re-reads every value from the records; all 23 checks pass.
+
+1. **A county with no primary-care physicians still has a working clinic** (Florida, healthcare, documented). Liberty County, Florida (7,704 residents) has 0 primary-care physicians and no general hospital, yet HRSA lists PanCare-Liberty in Bristol as an active, permanent FQHC site. Calhoun-Liberty Hospital, which carries its name, is in neighbouring Blountstown, Calhoun County. [Replay](https://verybiggis.com/#explore-state-fl-healthcare)
+2. **Maryland's second-largest county has a seventh of Baltimore's hospital beds** (Maryland, healthcare, documented). Prince George's County (957,189 residents, SVI 0.82) has 5 hospitals and 693 beds, about 0.7 beds per 1,000 residents. Baltimore city (584,548 residents) has 14 hospitals and 5,160 beds, about 8.8 per 1,000. Primary care follows the same pattern: 4.8 versus 12.7 physicians per 10,000. [Replay](https://verybiggis.com/#explore-state-md-healthcare)
+3. **Louisiana's highest disaster loss per resident is in a parish rated low on vulnerability** (Louisiana, resilience, documented). FEMA models $10,565,200 in expected annual natural-hazard losses for Cameron Parish, Louisiana: about $1,940 for each of its 5,447 residents, the highest per resident of any parish. Yet the parish's social vulnerability score is only 0.30, and its population fell 16.1% from 2020 to 2025. [Replay](https://verybiggis.com/#explore-state-la-resilience)
+4. **Fourteen village clinics and no doctor or hospital bed** (Alaska, healthcare, documented). Kusilvak Census Area, Alaska, records 0 primary-care physicians and 0 hospital beds, but HRSA lists 14 active health-center sites across 11 villages, from Hooper Bay to Russian Mission. Its 2024 unemployment rate was 16.2%. The regional hospital in CMS's list is in Bethel, outside the census area. [Replay](https://verybiggis.com/#explore-state-ak-healthcare)
+5. **Colorado's fastest growth is where primary care is thinnest** (Colorado, healthcare, correlation). Weld County grew 14.2% from 2020 to 2025 and has 200 primary-care physicians for 369,745 residents, 5.4 per 10,000 against Colorado's 8.2. Two other fast-growing counties are thinner still: Elbert (16.5% growth, 4 physicians for 29,382 residents) and Custer (18.3% growth, 1 physician for 5,553). [Replay](https://verybiggis.com/#explore-state-co-healthcare)
+6. **High vulnerability, extreme wildfire risk and a federal cleanup site in one county** (Idaho, resilience, documented). SubQ named Elmore County the clearest compound case in Idaho. It has a social vulnerability score of 0.82, wildfire risk to homes at the 99.2nd national percentile, and Mountain Home Air Force Base, which is on EPA's Final National Priorities List. [Replay](https://verybiggis.com/#explore-state-id-resilience)
+7. **A five-star nursing home where 98% of homes face wildfire** (Kentucky, resilience, documented). 98.01% of homes in Leslie County, Kentucky, are directly exposed to wildfire. The county is also home to Hyden Health and Rehabilitation Center, a 94-bed nursing home with CMS's top 5-star rating. [Replay](https://verybiggis.com/#explore-state-ky-resilience)
+8. **Kansas's most vulnerable county has built a real safety net** (Kansas, healthcare, documented). Wyandotte County has the highest social vulnerability score in Kansas (0.94) and 17.5% uninsured, but also 14 active health-center sites run by 3 organisations and 21.2 nurse practitioners per 10,000 residents, against 14.3 statewide. [Replay](https://verybiggis.com/#explore-state-ks-healthcare)
+
+**What we rejected.** Checking also caught claims in SubQ's raw output that did not match the records, so we did not publish them:
+
+- Camas County, ID: a tract reports 32.2% food insecurity: The CDC PLACES record for tract 16025970100 gives 11.2% food insecurity; 32.1 is that tract's arthritis rate.
+- Owsley County, KY: 175 workplace jobs against 1,696 resident jobs: The LODES 2024 tract rows in the package give 668 workplace jobs and 970 resident jobs across its two tracts. The 39.8% child-poverty figure was correct.
+- La Paz County, AZ: only 7 permitted homes alongside a 10.49% price rise: The 10.49% FHFA rise is right, but the 7 units are one preliminary month of permits (2026-08), not a year.
+- Lowndes, Perry, Wilcox and Macon counties, AL have no hospital: AHRF records no general hospital, but the package places an emergency department 0.6 miles from Wilcox County's centre, so 'no hospital' overstates it.
+- National study #363: Santa Clara tract 504418 has 55% below 150% of poverty, 30% without a vehicle, SVI 0.94: CDC SVI 2022 and the national package both give 14.2%, 5.7% and 0.73 for that tract.
+
+Kinds: *documented* means each fact is in a cited record; *correlation* means the facts are documented but the link between them is an association across places, not shown to be causal.
 
 ## Real findings and case studies
 

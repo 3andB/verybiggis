@@ -104,7 +104,7 @@ export function Gauge({ value, national, min, max, display, nationalDisplay, sen
 }
 
 // Canvas choropleth of US counties in Albers USA — values: Map(fips → 0..1) or function
-export function MiniMap({ geo, colorFor, highlight, height = 360, paper, label, outline = true }) {
+export function MiniMap({ geo, colorFor, highlight, height = 360, paper, label, outline = true, states }) {   // states: only draw (and fit) these state FIPS
   const ref = useRef();
   const wrap = useRef();
   const w = useWidth(wrap, 600);
@@ -115,21 +115,25 @@ export function MiniMap({ geo, colorFor, highlight, height = 360, paper, label, 
     cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px';
     const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const proj = albersFor(w, h, geo.nation);
+    const feats = states ? geo.countiesFC.features.filter(f => states.includes(String(f.id).slice(0, 2))) : geo.countiesFC.features;
+    const proj = albersFor(w, h, states ? { type: 'FeatureCollection', features: feats } : geo.nation);
     const path = d3.geoPath(proj, ctx);
     const hl = highlight ? new Set(highlight) : null;
-    for (const f of geo.countiesFC.features) {
+    for (const f of feats) {
       ctx.beginPath(); path(f);
       ctx.fillStyle = colorFor(f.id, hl ? hl.has(f.id) : false);
       ctx.fill();
     }
-    if (outline) {
+    if (states) {
+      ctx.beginPath(); for (const f of feats) path(f);
+      ctx.strokeStyle = 'rgba(245,240,230,.14)'; ctx.lineWidth = 0.5; ctx.stroke();
+    } else if (outline) {
       ctx.beginPath(); path(geo.stateMesh);
       ctx.strokeStyle = paper ? 'rgba(13,26,44,.28)' : 'rgba(245,240,230,.22)'; ctx.lineWidth = 0.7; ctx.stroke();
       ctx.beginPath(); path(geo.nation);
       ctx.strokeStyle = paper ? 'rgba(13,26,44,.4)' : 'rgba(245,240,230,.3)'; ctx.lineWidth = 0.9; ctx.stroke();
     }
-  }, [geo, w, colorFor, highlight]);
+  }, [geo, w, colorFor, highlight, states && states.join()]);
   return html`<div class="minimap" ref=${wrap}><canvas ref=${ref} role="img" aria-label=${label || 'Map of the United States'}></canvas></div>`;
 }
 

@@ -5,6 +5,7 @@ import { useApp, app } from '../../state/store.js';
 
 const LINKS = [
   { href: '#explore', label: 'Explore' },
+  { href: '#discoveries', label: 'Discoveries' },
   { href: '#how', label: 'How it works' },
   { href: '#library', label: 'Library' },
 ];

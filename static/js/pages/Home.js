@@ -15,6 +15,7 @@ import { loadAllResults, tok, mins, shotUrl, playLink } from '../services/result
 import { fmt } from '../lib/util.js';
 import { STATES } from '../data/geography.js';
 import { STATE_STUDIES } from '../data/stateStudies.js';
+import { DiscoveryCard, useDiscoveries } from './Discoveries.js';
 
 export const SUGGESTIONS = [
   'Where does America need more healthcare?',
@@ -417,6 +418,7 @@ export function Home() {
       </section>
 
       <${FactsRibbon} />
+      <${BestDiscoveries} geo=${geo.geo} />
       <${Studies} items=${items} geo=${geo.geo} lib=${lib} />
       <${Example} id=${FEATURED} />
       <${Window} pkg=${pkg} items=${items} />
@@ -446,4 +448,20 @@ export function Home() {
     </main>
     <${Footer} />
   </div>`;
+}
+
+// Best discoveries: the first three hand-checked findings, linking to the full page.
+function BestDiscoveries({ geo }) {
+  const [d, runs] = useDiscoveries();
+  const list = d?.discoveries || [];
+  if (!list.length) return null;
+  return html`<section class="h-section h-disc" aria-labelledby="disc-title">
+    <div class="h-head">
+      <p class="h-eyebrow">Best discoveries · checked by hand</p>
+      <h2 id="disc-title">What SubQ found, and the records that prove it.</h2>
+      <p class="lead">Each one came from a single request holding a state's complete evidence for one topic. We checked every number against the original GeoAmCan record before publishing.</p>
+    </div>
+    <div class="disc-band">${list.slice(0, 3).map(x => html`<${DiscoveryCard} key=${x.id} x=${x} run=${runs[`${x.scope}-${x.study}`]} geo=${geo} compact />`)}</div>
+    <div class="h-row-actions"><a class="text-link" href="#discoveries">See all ${list.length} checked discoveries, and the claims we rejected <${Icon} name="arrowR" size=${16} /></a></div>
+  </section>`;
 }
