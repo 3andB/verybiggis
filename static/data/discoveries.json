@@ -1,0 +1,131 @@
+{
+  "checked": "2026-12-18",
+  "method": "Each claim below was checked by hand against the exact package text SubQ Savant read for that study and, where the package draws on a raw GeoAmCan record, against that record. A claim is published only if every number matches. Each check names its dataset, record, field and release.",
+  "discoveries": [
+    {
+      "id": "liberty-fl",
+      "title": "A county with no primary-care physicians still has a working clinic",
+      "scope": "12", "study": "healthcare", "fips": ["12077"], "kind": "documented",
+      "finding": "Liberty County, Florida (7,704 residents) has 0 primary-care physicians and no general hospital, yet HRSA lists PanCare-Liberty in Bristol as an active, permanent FQHC site. The nearest hospital in CMS's list is Calhoun-Liberty Hospital, in the next county.",
+      "why": "Physician headcounts alone would mark Liberty as having no care. The health center is its safety net, so anything that weakens that one site matters much more here than the headcount suggests.",
+      "checks": [
+        {"claim": "0 primary-care physicians", "dataset": "hrsa-ahrf", "record": "county 12077", "field": "phys_nf_prim_care_pc_exc_rsdt_23", "value": "0", "release": "AHRF 2024-2025",
+         "src": {"kind": "raw", "st": "12", "dataset": "hrsa-ahrf", "match": {"geoid": "12077"}}},
+        {"claim": "No short-term general hospital beds", "dataset": "hrsa-ahrf", "record": "county 12077", "field": "stgh_hosp_beds_23", "value": "0", "release": "AHRF 2024-2025",
+         "src": {"kind": "raw", "st": "12", "dataset": "hrsa-ahrf", "match": {"geoid": "12077"}}},
+        {"claim": "PanCare-Liberty is an active, permanent FQHC site in Bristol", "dataset": "hrsa-health-centers", "record": "BPS-H80-012767", "field": "site_status", "value": "Active", "release": "HRSA sites 2026-11-20",
+         "src": {"kind": "raw", "st": "12", "dataset": "hrsa-health-centers", "match": {"source_id": "BPS-H80-012767"}}},
+        {"claim": "7,704 residents", "dataset": "county baseline (package)", "record": "county 12077", "field": "pop", "value": "7704", "release": "national snapshot 5",
+         "src": {"kind": "pkg", "st": "12", "cat": "healthcare", "heading": "County baseline", "keycol": "fips", "key": "12077"}}
+      ]
+    },
+    {
+      "id": "prince-georges-md",
+      "title": "Maryland's second-largest county has a seventh of Baltimore's hospital beds",
+      "scope": "24", "study": "healthcare", "fips": ["24033", "24510"], "kind": "documented",
+      "finding": "Prince George's County (957,189 residents, SVI 0.82) has 5 hospitals and 693 beds, about 0.7 beds per 1,000 residents. Baltimore city (584,548 residents) has 14 hospitals and 5,160 beds, about 8.8 per 1,000. Primary care follows the same pattern: 4.8 versus 12.7 physicians per 10,000.",
+      "why": "A large, highly vulnerable suburban county depends on hospital capacity across its borders. Planning for care and emergency surge should treat the region, not the county line, as the unit.",
+      "checks": [
+        {"claim": "Prince George's: 5 hospitals, 693 beds, 957,189 residents, SVI 0.82, 4.8 PCPs per 10,000", "dataset": "county baseline (package)", "record": "county 24033", "field": "hosp, hospbeds, pop, svi, pcp10k", "value": "5, 693, 957189, 0.82, 4.8", "release": "national snapshot 5",
+         "src": {"kind": "pkg", "st": "24", "cat": "healthcare", "heading": "County baseline", "keycol": "fips", "key": "24033", "fields": ["hosp", "hospbeds", "pop", "svi", "pcp10k"]}},
+        {"claim": "Baltimore city: 14 hospitals, 5,160 beds, 584,548 residents, 12.7 PCPs per 10,000", "dataset": "county baseline (package)", "record": "county 24510", "field": "hosp, hospbeds, pop, pcp10k", "value": "14, 5160, 584548, 12.7", "release": "national snapshot 5",
+         "src": {"kind": "pkg", "st": "24", "cat": "healthcare", "heading": "County baseline", "keycol": "fips", "key": "24510", "fields": ["hosp", "hospbeds", "pop", "pcp10k"]}},
+        {"claim": "Corroborated by AHRF: 653 general-hospital beds in Prince George's against 3,837 in Baltimore city", "dataset": "hrsa-ahrf", "record": "counties 24033, 24510", "field": "stgh_hosp_beds_23", "value": "653; 3837", "release": "AHRF 2024-2025",
+         "src": {"kind": "raw", "st": "24", "dataset": "hrsa-ahrf", "match": {"geoid": "24033"}, "field": "stgh_hosp_beds_23", "expect": "653"}}
+      ]
+    },
+    {
+      "id": "cameron-la",
+      "title": "The highest disaster loss per resident is in a parish rated low on vulnerability",
+      "scope": "22", "study": "resilience", "fips": ["22023"], "kind": "documented",
+      "finding": "FEMA models $10,565,200 in expected annual natural-hazard losses for Cameron Parish, Louisiana: about $1,940 for each of its 5,447 residents. Yet the parish's social vulnerability score is only 0.30, and its population fell 16.1% from 2020 to 2025.",
+      "why": "Vulnerability indexes that rank by income and demographics can rate a place as resilient while it is shrinking under repeated losses. Recovery funding that keys on vulnerability scores alone would miss it.",
+      "checks": [
+        {"claim": "$10,565,200 expected annual loss", "dataset": "fema (National Risk Index)", "record": "county 22023", "field": "EAL_VALT", "value": "1.05652e+07", "release": "December 2025 v1.20.0",
+         "src": {"kind": "pkg", "st": "22", "cat": "resilience", "heading": "fema county", "keycol": "geoid", "key": "22023", "fields": ["EAL_VALT"]}},
+        {"claim": "5,447 residents, SVI 0.30, population change -16.1%, $1,939.6 expected loss per resident", "dataset": "county baseline (package)", "record": "county 22023", "field": "pop, svi, popchg, eal_pc", "value": "5447, 0.3, -16.1, 1939.6", "release": "national snapshot 5 (Census 2020-2025, CDC SVI 2022)",
+         "src": {"kind": "pkg", "st": "22", "cat": "resilience", "heading": "County baseline", "keycol": "fips", "key": "22023", "fields": ["pop", "svi", "popchg", "eal_pc"]}}
+      ]
+    },
+    {
+      "id": "kusilvak-ak",
+      "title": "Fourteen village clinics and no doctor or hospital bed",
+      "scope": "02", "study": "healthcare", "fips": ["02158"], "kind": "documented",
+      "finding": "Kusilvak Census Area, Alaska, records 0 primary-care physicians and 0 hospital beds, but HRSA lists 14 active health-center sites across 11 villages, from Hooper Bay to Russian Mission. Its 2024 unemployment rate was 16.2%. The nearest hospital in CMS's list is in Bethel, outside the census area.",
+      "why": "In much of rural Alaska, health centers are the whole care system. Workforce counts based on physicians miss how care is actually delivered there, and how fragile it is.",
+      "checks": [
+        {"claim": "0 primary-care physicians, 0 hospital beds", "dataset": "hrsa-ahrf", "record": "county 02158", "field": "phys_nf_prim_care_pc_exc_rsdt_23; stgh_hosp_beds_23", "value": "0; 0", "release": "AHRF 2024-2025",
+         "src": {"kind": "raw", "st": "02", "dataset": "hrsa-ahrf", "match": {"geoid": "02158"}, "field": "stgh_hosp_beds_23", "expect": "0"}},
+        {"claim": "14 active health-center sites", "dataset": "hrsa-health-centers", "record": "county_geoid 02158", "field": "count, site_status", "value": "14 Active", "release": "HRSA sites 2026-11-20",
+         "src": {"kind": "count", "st": "02", "dataset": "hrsa-health-centers", "match": {"county_geoid": "02158", "site_status": "Active"}, "expect": 14}},
+        {"claim": "16.2% unemployment, 2024 annual", "dataset": "laus", "record": "LAUCN021580000000003", "field": "unemployment_rate (period 2024)", "value": "16.2", "release": "BLS LAUS",
+         "src": {"kind": "raw", "st": "02", "dataset": "laus", "match": {"geoid": "02158", "period": "2024"}, "field": "unemployment_rate", "expect": "16.2"}}
+      ]
+    },
+    {
+      "id": "weld-co",
+      "title": "Colorado's fastest growth is where primary care is thinnest",
+      "scope": "08", "study": "healthcare", "fips": ["08123", "08039", "08027"], "kind": "correlation",
+      "finding": "Weld County grew 14.2% from 2020 to 2025 and has 200 primary-care physicians for 369,745 residents, 5.4 per 10,000 against Colorado's 8.2. Two other fast-growing counties are thinner still: Elbert (16.5% growth, 4 physicians for 29,382 residents) and Custer (18.3% growth, 1 physician for 5,553).",
+      "why": "This answers one of the competition's own questions: population growth is outpacing healthcare infrastructure along Colorado's Front Range fringe. It is an association across counties, not proof that growth caused the shortfall.",
+      "checks": [
+        {"claim": "Weld: 200 primary-care physicians, 369,745 residents (2024)", "dataset": "hrsa-ahrf", "record": "county 08123", "field": "phys_nf_prim_care_pc_exc_rsdt_23; popn_est_24", "value": "200; 369745", "release": "AHRF 2024-2025",
+         "src": {"kind": "raw", "st": "08", "dataset": "hrsa-ahrf", "match": {"geoid": "08123"}, "field": "phys_nf_prim_care_pc_exc_rsdt_23", "expect": "200"}},
+        {"claim": "Weld grew 14.2% (2020-2025), 5.4 PCPs per 10,000", "dataset": "county baseline (package)", "record": "county 08123", "field": "popchg, pcp10k", "value": "14.2, 5.4", "release": "national snapshot 5 (Census estimates)",
+         "src": {"kind": "pkg", "st": "08", "cat": "healthcare", "heading": "County baseline", "keycol": "fips", "key": "08123", "fields": ["popchg", "pcp10k"]}},
+        {"claim": "Elbert: 16.5% growth, 4 PCPs for 29,382; Custer: 18.3% growth, 1 PCP for 5,553", "dataset": "hrsa-ahrf + county baseline", "record": "counties 08039, 08027", "field": "phys_nf_prim_care_pc_exc_rsdt_23, popn_est_24, popchg", "value": "4, 29382, 16.5; 1, 5553, 18.3", "release": "AHRF 2024-2025; national snapshot 5",
+         "src": {"kind": "raw", "st": "08", "dataset": "hrsa-ahrf", "match": {"geoid": "08039"}, "field": "phys_nf_prim_care_pc_exc_rsdt_23", "expect": "4"}},
+        {"claim": "Colorado: 8.2 PCPs per 10,000", "dataset": "hrsa-ahrf", "record": "all 64 Colorado counties", "field": "sum(phys_nf_prim_care_pc_exc_rsdt_23) / sum(popn_est_24)", "value": "8.2", "release": "AHRF 2024-2025",
+         "src": {"kind": "ratio", "st": "08", "dataset": "hrsa-ahrf", "num": "phys_nf_prim_care_pc_exc_rsdt_23", "den": "popn_est_24", "per": 10000, "expect": 8.2}}
+      ]
+    },
+    {
+      "id": "elmore-id",
+      "title": "High vulnerability, extreme wildfire risk and a federal cleanup site in one county",
+      "scope": "16", "study": "resilience", "fips": ["16039"], "kind": "documented",
+      "finding": "SubQ named Elmore County the clearest compound case in Idaho. It has a social vulnerability score of 0.82, wildfire risk to homes at the 99.2nd national percentile, and Mountain Home Air Force Base, which is on EPA's Final National Priorities List.",
+      "why": "Hazard, contamination and vulnerability are usually mapped by separate agencies. Reading them together picks out the county where a single wildfire season could compound all three.",
+      "checks": [
+        {"claim": "Risk to homes at the 99.2nd national percentile; wildfire likelihood 99.7th", "dataset": "usfs-wildfire", "record": "county 16039", "field": "risk_to_homes_national_percentile; wildfire_likelihood_national_percentile", "value": "99.2, 99.7", "release": "USFS Wildfire Risk to Communities",
+         "src": {"kind": "pkg", "st": "16", "cat": "resilience", "heading": "usfs-wildfire county", "keycol": "geoid", "key": "16039", "fields": ["risk_to_homes_national_percentile", "wildfire_likelihood_national_percentile"]}},
+        {"claim": "SVI 0.82", "dataset": "county baseline (package)", "record": "county 16039", "field": "svi", "value": "0.82", "release": "CDC SVI 2022 (national snapshot 5)",
+         "src": {"kind": "pkg", "st": "16", "cat": "resilience", "heading": "County baseline", "keycol": "fips", "key": "16039", "fields": ["svi"]}},
+        {"claim": "Mountain Home Air Force Base is on the Final NPL", "dataset": "epa-superfund", "record": "ID3572124557", "field": "npl_status_label", "value": "Currently on the Final NPL", "release": "EPA Superfund",
+         "src": {"kind": "pkg", "st": "16", "cat": "resilience", "heading": "epa-superfund sites", "keycol": "epa_id", "key": "ID3572124557", "fields": ["npl_status_label"]}}
+      ]
+    },
+    {
+      "id": "leslie-ky",
+      "title": "A five-star nursing home where 98% of homes face wildfire",
+      "scope": "21", "study": "resilience", "fips": ["21131"], "kind": "documented",
+      "finding": "98.01% of homes in Leslie County, Kentucky, are directly exposed to wildfire. The county is also home to Hyden Health and Rehabilitation Center, a 94-bed nursing home with CMS's top 5-star rating.",
+      "why": "The county's best-rated care for frail residents sits where wildfire exposure is near-total, so evacuation and smoke planning for that facility is a priority. Good care quality does not mean low hazard.",
+      "checks": [
+        {"claim": "98.01% of housing directly exposed", "dataset": "usfs-wildfire", "record": "county 21131", "field": "housing_direct_exposure_pct", "value": "98.01", "release": "USFS Wildfire Risk to Communities",
+         "src": {"kind": "pkg", "st": "21", "cat": "resilience", "heading": "usfs-wildfire county", "keycol": "geoid", "key": "21131", "fields": ["housing_direct_exposure_pct"]}},
+        {"claim": "Hyden Health and Rehabilitation Center: 94 certified beds, 5-star rating", "dataset": "cms-care-facilities", "record": "CCN 185193", "field": "certified_beds; rating", "value": "94; 5", "release": "CMS nursing homes 2026-10-28",
+         "src": {"kind": "raw", "st": "21", "dataset": "cms-care-facilities", "match": {"ccn": "185193"}, "field": "rating", "expect": "5"}}
+      ]
+    },
+    {
+      "id": "wyandotte-ks",
+      "title": "Kansas's most vulnerable county has built a real safety net",
+      "scope": "20", "study": "healthcare", "fips": ["20209"], "kind": "documented",
+      "finding": "Wyandotte County has the highest social vulnerability score in Kansas (0.94) and 17.5% uninsured, but also 14 active health-center sites run by 3 organisations and 21.2 nurse practitioners per 10,000 residents, against 14.3 statewide.",
+      "why": "Not every high-need place is a care desert. Wyandotte shows what a dense safety-net network looks like. Studying it alongside rural Kansas counties helps separate where the gap is funding from where it is distance.",
+      "checks": [
+        {"claim": "SVI 0.94, 17.5% uninsured, 360 NPs (21.2 per 10,000)", "dataset": "county baseline (package)", "record": "county 20209", "field": "svi, unins, np, np10k", "value": "0.94, 17.5, 360, 21.2", "release": "national snapshot 5",
+         "src": {"kind": "pkg", "st": "20", "cat": "healthcare", "heading": "County baseline", "keycol": "fips", "key": "20209", "fields": ["svi", "unins", "np", "np10k"]}},
+        {"claim": "14 active health-center sites", "dataset": "hrsa-health-centers", "record": "county_geoid 20209", "field": "count, site_status", "value": "14 Active", "release": "HRSA sites 2026-11-20",
+         "src": {"kind": "count", "st": "20", "dataset": "hrsa-health-centers", "match": {"county_geoid": "20209", "site_status": "Active"}, "expect": 14}}
+      ]
+    }
+  ],
+  "rejected": [
+    {"claim": "Camas County, ID: a tract reports 32.2% food insecurity", "reason": "The CDC PLACES record for tract 16025970100 gives 11.2% food insecurity; 32.1 is that tract's arthritis rate."},
+    {"claim": "Owsley County, KY: 175 workplace jobs against 1,696 resident jobs", "reason": "The LODES 2024 tract rows in the package give 668 workplace jobs and 970 resident jobs across its two tracts. The 39.8% child-poverty figure was correct."},
+    {"claim": "La Paz County, AZ: only 7 permitted homes alongside a 10.49% price rise", "reason": "The 10.49% FHFA rise is right, but the 7 units are one preliminary month of permits (2026-08), not a year."},
+    {"claim": "Lowndes, Perry, Wilcox and Macon counties, AL have no hospital", "reason": "AHRF records no general hospital, but the package places an emergency department 0.6 miles from Wilcox County's centre, so 'no hospital' overstates it."},
+    {"claim": "National study #363: Santa Clara tract 504418 has 55% below 150% of poverty, 30% without a vehicle, SVI 0.94", "reason": "CDC SVI 2022 and the national package both give 14.2%, 5.7% and 0.73 for that tract."}
+  ]
+}
