@@ -72,6 +72,8 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
         _event(r.status_code, r, model=body["model"])
         if r.status_code not in (429, 503) or time.monotonic() + delay > deadline:
             break
+        if r.status_code == 429 and "cannot succeed" in r.text[:1000]:
+            break                # SubQ says this request alone exceeds the limit: retrying would only repeat it
         try:
             wait = float(r.headers.get("Retry-After") or delay)
         except ValueError:

@@ -163,14 +163,15 @@ def narrate_cmd(national, states, limit, only, force, revoice):
 @click.option("--categories", default="", help="Comma-separated study ids (default: all 8)")
 @click.option("--refresh", is_flag=True, help="Re-run studies that already completed")
 @click.option("--ready", is_flag=True, help="Only studies whose datasets are all complete")
-def queue_state_studies_cmd(states, categories, refresh, ready):
+@click.option("--solo", is_flag=True, help="Only studies too large for the allocation: queue last, one at a time")
+def queue_state_studies_cmd(states, categories, refresh, ready, solo):
     """Build packages and queue State Intelligence Studies (one Savant request each). STATES may be ALL."""
     import state_runner
     from health_context import STATES as ALL
     if list(states) == ["ALL"]:
         first = ["16", "48", "12"]
         states = first + [f for f in ALL if f not in first]
-    state_runner.queue(list(states), [c for c in categories.split(",") if c] or None, echo=click.echo, refresh=refresh, ready=ready)
+    state_runner.queue(list(states), [c for c in categories.split(",") if c] or None, echo=click.echo, refresh=refresh, ready=ready, solo=solo)
 
 
 @app.cli.command("run-state-studies")
