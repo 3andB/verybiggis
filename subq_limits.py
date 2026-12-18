@@ -43,9 +43,9 @@ def learn(body):
         return None
     cur = _read_learned()
     val = int(m.group(3).replace(",", ""))
-    if cur.get(key) == val and cur.get("tier") == m.group(1):
+    if cur.get(key) == val and cur.get("tier") == m.group(1) and cur.get("message"):
         return key
-    cur.update({key: val, "tier": m.group(1), "updated": int(_t.time())})
+    cur.update({key: val, "tier": m.group(1), "updated": int(_t.time()), "message": re.sub(r"organization [0-9a-f-]+", "organization …", body)[:600]})
     tmp = LEARNED + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cur, f)
@@ -70,6 +70,9 @@ def _read_learned():
 def limits():
     lim = _configured()
     learned = _read_learned()
+    import time as _t
+    if _t.time() - (learned.get("updated") or 0) > int(os.environ.get("SUBQ_LEARNED_TTL_S") or 900):
+        return lim   # stale: a tier change (or SubQ's own transition glitch) must not pin us forever
     for k in _LEARN_KEYS.values():
         if isinstance(learned.get(k), int):
             lim[k] = learned[k]
