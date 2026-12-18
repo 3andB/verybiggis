@@ -470,6 +470,9 @@ def _execute(app, row_id):
                 _save_progress(row_id, state)
 
         room = SUBQ_WINDOW - int(pkg["est_tokens"] * 1.02) - 20_000
+        # SubQ counts max_tokens toward "concurrent input tokens"; reserving the whole leftover window (~1M) blocked
+        # a second study. The largest answer+reasoning so far is 84k, so reserve at most 100k.
+        room = min(room, int(os.environ.get("SUBQ_STUDY_MAX_OUT") or 100_000))
         state["reserved_out"] = int(os.environ.get("SUBQ_MAX_TOKENS") or room)
         try:
             raw, usage, model = chat_json(messages, SCHEMA, max_tokens=int(os.environ.get("SUBQ_MAX_TOKENS") or room),
