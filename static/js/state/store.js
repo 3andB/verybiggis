@@ -33,6 +33,8 @@ export const app = createStore({
   stateShow: null,         // {fips, playing}: floating camera + layer tour over the chosen state
   stateSensing: false,     // the 'locating your state' pop-up is scanning
   stateSensed: null, stateStudyOpen: null,
+  narrator: (() => { try { return localStorage.getItem('vbg.narrator') === '1'; } catch { return false; } })(),   // voice-overs on/off
+  narrating: false,   // a voice-over is playing right now
   stateResp: null,   // the State View study last shown on the map (replay, fact or study row)       // {fips, how}: what it found (shown briefly)
   selected: null,          // fips of selected community
   compareWith: null,       // fips of comparison community
