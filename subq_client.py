@@ -76,6 +76,12 @@ def chat_json(messages, schema, *, on_progress=None, max_tokens=None, timeout=15
             wait = float(r.headers.get("Retry-After") or delay)
         except ValueError:
             wait = delay
+        if r.status_code == 429:
+            try:
+                import subq_limits
+                subq_limits.learn(r.text[:1000])
+            except Exception:
+                log.exception("could not read SubQ's 429 limit")
         r.close()
         log.warning("SubQ HTTP %s (capacity); retrying in %ss", r.status_code, wait)
         on_progress and on_progress("waiting", round(wait))

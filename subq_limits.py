@@ -23,7 +23,60 @@ def _int(name, default):
         return default
 
 
+# SubQ's 429 bodies state the organization's real limit, e.g. "(Start tier) on concurrent input tokens:
+# Limit 5,000,000". We adopt what the provider states (it overrides .env for that limit), so a tier change
+# is followed exactly: never above what SubQ says, never left below it.
+LEARNED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "subq-learned.json")
+_LEARN_KEYS = {"concurrent input tokens": "concurrent_input", "concurrent requests": "concurrent",
+               "input tokens per minute": "itpm", "output tokens per minute": "otpm",
+               "requests per minute": "rpm", "tokens per minute": "tpm"}
+_learned = {"mtime": None, "v": {}}
+
+
+def learn(body):
+    import json, re, time as _t
+    m = re.search(r"\(([^)]*tier)\) on ([a-z ]+): Limit ([0-9,]+)", body or "")
+    if not m:
+        return None
+    key = _LEARN_KEYS.get(m.group(2).strip())
+    if not key:
+        return None
+    cur = _read_learned()
+    val = int(m.group(3).replace(",", ""))
+    if cur.get(key) == val and cur.get("tier") == m.group(1):
+        return key
+    cur.update({key: val, "tier": m.group(1), "updated": int(_t.time())})
+    tmp = LEARNED + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cur, f)
+    os.replace(tmp, LEARNED)
+    return key
+
+
+def _read_learned():
+    import json
+    try:
+        mt = os.path.getmtime(LEARNED)
+    except OSError:
+        return {}
+    if mt != _learned["mtime"]:
+        try:
+            _learned.update(mtime=mt, v=json.load(open(LEARNED)))
+        except (OSError, ValueError):
+            return {}
+    return dict(_learned["v"])
+
+
 def limits():
+    lim = _configured()
+    learned = _read_learned()
+    for k in _LEARN_KEYS.values():
+        if isinstance(learned.get(k), int):
+            lim[k] = learned[k]
+    return lim
+
+
+def _configured():
     return {
         "rpm": _int("SUBQ_RPM", 250),
         "itpm": _int("SUBQ_ITPM", 5_000_000),
